@@ -1,3 +1,3 @@
-export const formatName = (name) => {
+export default (name) => {
   return name.trim().toUpperCase();
 };

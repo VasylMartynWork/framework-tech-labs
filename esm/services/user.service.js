@@ -1,11 +1,7 @@
 import userController from '../controllers/user.controller.js';
 import * as userRepository from '../repositories/user.repository.js';
-import formatter from '../utils/formatter';
-import rolesMap from '../data/roles.json';
-
-export const initPermissions = () => {
-    console.log("Initializing permissions for controller:", typeof userController);
-};
+import formatter from '../utils/formatter.js';
+import rolesMap from '../data/roles.json' with { type: 'json' };
 
 export const getPublicUsers = async () => {
     const users = await userRepository.findAll();
