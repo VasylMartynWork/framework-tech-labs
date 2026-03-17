@@ -1,6 +1,6 @@
  
 const fastify  = require('fastify');
-const apiRoutes = require('./routes/api.routes');
+const { routes } = require('./routes/api.routes');
 
 function buildApp() {
   const app = fastify({ logger: true });
@@ -13,7 +13,7 @@ function buildApp() {
 
   app.get('/health', async () => ({ status: 'ok' }));
 
-  app.register(apiRoutes, { prefix: '/api' });
+  app.register(routes, { prefix: '/api' });
 
   return app;
 }

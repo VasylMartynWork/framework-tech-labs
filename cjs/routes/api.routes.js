@@ -1,4 +1,4 @@
-const userController = require('controllers/user.controller');
+const userController = require('../controllers/user.controller');
 const { getStats } = require('../state/request-counter');
 
 const getUserByIdSchema = {
