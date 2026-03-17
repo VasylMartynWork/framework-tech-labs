@@ -2,14 +2,14 @@
  * Health check controller
  */
 
-const { HTTP_STATUS_CODES } = require('#constants');
+import { HTTP_STATUS_CODES } from '#constants';
 
 /**
  * Get health status endpoint
  * @param {OutgoingMessage} res - Response object
  * @returns {void}
  */
-function getHealth(res) {
+export function getHealth(res) {
   const healthData = {
     pid: process.pid,
     nodeVersion: process.version,
@@ -21,7 +21,3 @@ function getHealth(res) {
   res.statusCode = HTTP_STATUS_CODES.OK;
   res.end(JSON.stringify(healthData, null, 2));
 }
-
-module.exports = {
-  getHealth,
-};

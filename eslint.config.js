@@ -1,6 +1,4 @@
-const js = require('@eslint/js');
-
-module.exports = [
+export default [
   {
     ignores: ['node_modules/**', '.git/**', 'dist/**'],
   },
@@ -8,7 +6,7 @@ module.exports = [
     files: ['src/**/*.js'],
     languageOptions: {
       ecmaVersion: 'latest',
-      sourceType: 'commonjs',
+      sourceType: 'module',
       globals: {
         process: 'readonly',
         console: 'readonly',

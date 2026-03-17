@@ -2,10 +2,10 @@
  * Main server application file
  */
 
-const { createServer } = require('node:http');
-const config = require('#config');
-const { router } = require('#routes');
-const { log } = require('#utils/logger');
+import { createServer } from 'node:http';
+import config from '#config';
+import { router } from '#routes';
+import { log } from '#utils/logger';
 
 // Create HTTP server
 const server = createServer(router);

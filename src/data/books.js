@@ -12,7 +12,7 @@ let BOOKS = [
  * Get all books
  * @returns {Array} - Array of books
  */
-function getAllBooks() {
+export function getAllBooks() {
   return BOOKS;
 }
 
@@ -21,7 +21,7 @@ function getAllBooks() {
  * @param {number} id - Book ID
  * @returns {Object|null} - Book object or null if not found
  */
-function getBookById(id) {
+export function getBookById(id) {
   return BOOKS.find((book) => book.id === id);
 }
 
@@ -30,7 +30,7 @@ function getBookById(id) {
  * @param {string} author - Author name
  * @returns {Array} - Filtered books array
  */
-function getBooksByAuthor(author) {
+export function getBooksByAuthor(author) {
   return BOOKS.filter((book) => book.author.toLowerCase().includes(author.toLowerCase()));
 }
 
@@ -39,7 +39,7 @@ function getBooksByAuthor(author) {
  * @param {Object} book - Book object
  * @returns {Object} - Added book with generated ID
  */
-function addBook(book) {
+export function addBook(book) {
   const newBook = {
     id: Math.max(...BOOKS.map((b) => b.id), 0) + 1,
     title: book.title,
@@ -56,7 +56,7 @@ function addBook(book) {
  * @param {Object} updates - Fields to update
  * @returns {Object|null} - Updated book or null if not found
  */
-function updateBook(id, updates) {
+export function updateBook(id, updates) {
   const bookIndex = BOOKS.findIndex((book) => book.id === id);
   if (bookIndex === -1) return null;
 
@@ -74,17 +74,8 @@ function updateBook(id, updates) {
  * @param {number} id - Book ID
  * @returns {boolean} - True if deleted, false if not found
  */
-function deleteBook(id) {
+export function deleteBook(id) {
   const initialLength = BOOKS.length;
   BOOKS = BOOKS.filter((book) => book.id !== id);
   return BOOKS.length < initialLength;
 }
-
-module.exports = {
-  getAllBooks,
-  getBookById,
-  getBooksByAuthor,
-  addBook,
-  updateBook,
-  deleteBook,
-};

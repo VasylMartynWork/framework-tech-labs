@@ -2,7 +2,7 @@
  * Application configuration with AJV validation
  */
 
-const { validateConfigData } = require('#validators/validator');
+import { validateConfigData } from '#validators/validator';
 
 // Check if all required environment variables are set and parse them
 const envVars = {
@@ -21,7 +21,7 @@ if (!valid) {
   process.exit(1);
 }
 
-const config = {
+export const config = {
   PORT: envVars.PORT,
   HOSTNAME: envVars.HOSTNAME,
   NODE_ENV: envVars.NODE_ENV,
@@ -29,4 +29,4 @@ const config = {
   IS_PRODUCTION: envVars.NODE_ENV === 'production',
 };
 
-module.exports = config;
+export default config;

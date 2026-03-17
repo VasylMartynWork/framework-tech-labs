@@ -7,7 +7,7 @@
  * @param {Date} date - Date object to format
  * @returns {string} - Formatted date string
  */
-function formatDate(date) {
+export function formatDate(date) {
   const pad = (num) => String(num).padStart(2, '0');
 
   const day = pad(date.getDate());
@@ -25,7 +25,7 @@ function formatDate(date) {
  * @param {string} level - Log level (INFO, ERROR, WARN, DEBUG)
  * @param {string} message - Message to log
  */
-function log(level, message) {
+export function log(level, message) {
   const timestamp = formatDate(new Date());
   console.log(`[${timestamp}] [${level}] ${message}`);
 }
@@ -36,14 +36,8 @@ function log(level, message) {
  * @param {string} url - Request URL
  * @param {number} statusCode - Response status code
  */
-function logRequest(method, url, statusCode) {
+export function logRequest(method, url, statusCode) {
   const timestamp = formatDate(new Date());
   const level = statusCode >= 400 ? 'ERROR' : 'INFO';
   console.log(`[${timestamp}] [${level}] - - > ${method} ${url} | Status: ${statusCode}`);
 }
-
-module.exports = {
-  formatDate,
-  log,
-  logRequest,
-};

@@ -2,11 +2,11 @@
  * Routes handler
  */
 
-const { getHealth } = require('#controllers/health');
-const { getBooks, createBook, patchBook, deleteBookById } = require('#controllers/books');
-const { parseUrl, parseRequestBody } = require('#utils');
-const { logRequest } = require('#utils/logger');
-const { HTTP_STATUS_CODES, MESSAGES } = require('#constants');
+import { getHealth } from '#controllers/health';
+import { getBooks, createBook, patchBook, deleteBookById } from '#controllers/books';
+import { parseUrl, parseRequestBody } from '#utils';
+import { logRequest } from '#utils/logger';
+import { HTTP_STATUS_CODES, MESSAGES } from '#constants';
 
 /**
  * Handle incoming HTTP requests and route to appropriate controllers
@@ -14,7 +14,7 @@ const { HTTP_STATUS_CODES, MESSAGES } = require('#constants');
  * @param {OutgoingMessage} res - Response object
  * @returns {Promise<void>}
  */
-async function router(req, res) {
+export async function router(req, res) {
   const method = req.method;
   const parsedUrl = parseUrl(req.url, req.headers);
   const pathname = parsedUrl.pathname;
@@ -77,7 +77,3 @@ async function router(req, res) {
     }
   }
 }
-
-module.exports = {
-  router,
-};

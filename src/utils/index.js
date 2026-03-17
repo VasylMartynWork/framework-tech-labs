@@ -7,7 +7,7 @@
  * @param {Array} books - Array of books
  * @returns {number} - Next available ID
  */
-function getNextId(books) {
+export function getNextId(books) {
   if (books.length === 0) return 1;
   return Math.max(...books.map((b) => b.id)) + 1;
 }
@@ -18,7 +18,7 @@ function getNextId(books) {
  * @param {Object} headers - Request headers
  * @returns {Object} - Parsed URL object with pathname and searchParams
  */
-function parseUrl(url, headers) {
+export function parseUrl(url, headers) {
   return new URL(url, `http://${headers.host}`);
 }
 
@@ -27,7 +27,7 @@ function parseUrl(url, headers) {
  * @param {IncomingMessage} req - Request object
  * @returns {Promise} - Promise resolving to parsed JSON
  */
-function parseRequestBody(req) {
+export function parseRequestBody(req) {
   return new Promise((resolve, reject) => {
     let bodyData = '';
 
@@ -47,9 +47,3 @@ function parseRequestBody(req) {
     req.on('error', reject);
   });
 }
-
-module.exports = {
-  getNextId,
-  parseUrl,
-  parseRequestBody,
-};

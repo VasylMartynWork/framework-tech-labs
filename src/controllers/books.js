@@ -2,14 +2,14 @@
  * Books controller with AJV validation
  */
 
-const { getAllBooks, getBooksByAuthor, addBook, updateBook, deleteBook } = require('#data/books');
-const {
+import { getAllBooks, getBooksByAuthor, addBook, updateBook, deleteBook } from '#data/books';
+import {
   validateBookData,
   validateBookPatchData,
   validateQueryParams,
   validateBookIdParams,
-} = require('#validators/validator');
-const { HTTP_STATUS_CODES, MESSAGES } = require('#constants');
+} from '#validators/validator';
+import { HTTP_STATUS_CODES, MESSAGES } from '#constants';
 
 /**
  * Get all books with optional author filter
@@ -17,7 +17,7 @@ const { HTTP_STATUS_CODES, MESSAGES } = require('#constants');
  * @param {OutgoingMessage} res - Response object
  * @returns {void}
  */
-function getBooks(queryParams, res) {
+export function getBooks(queryParams, res) {
   // Validate query parameters
   const { valid, errors } = validateQueryParams(queryParams);
   if (!valid) {
@@ -53,7 +53,7 @@ function getBooks(queryParams, res) {
  * @param {OutgoingMessage} res - Response object
  * @returns {void}
  */
-function createBook(bookData, res) {
+export function createBook(bookData, res) {
   // Validate book data
   const { valid, errors } = validateBookData(bookData);
   if (!valid) {
@@ -85,7 +85,7 @@ function createBook(bookData, res) {
  * @param {OutgoingMessage} res - Response object
  * @returns {void}
  */
-function patchBook(bookId, updateData, res) {
+export function patchBook(bookId, updateData, res) {
   // Validate ID parameter
   const { valid: idValid, errors: idErrors } = validateBookIdParams({ id: bookId });
   if (!idValid) {
@@ -140,7 +140,7 @@ function patchBook(bookId, updateData, res) {
  * @param {OutgoingMessage} res - Response object
  * @returns {void}
  */
-function deleteBookById(bookId, res) {
+export function deleteBookById(bookId, res) {
   // Validate ID parameter
   const { valid, errors } = validateBookIdParams({ id: bookId });
   if (!valid) {
@@ -174,10 +174,3 @@ function deleteBookById(bookId, res) {
     }),
   );
 }
-
-module.exports = {
-  getBooks,
-  createBook,
-  patchBook,
-  deleteBookById,
-};

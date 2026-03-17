@@ -2,7 +2,7 @@
  * JSON Schemas for data validation using AJV
  */
 
-const bookSchema = {
+export const bookSchema = {
   type: 'object',
   properties: {
     title: {
@@ -26,7 +26,7 @@ const bookSchema = {
   additionalProperties: false,
 };
 
-const booksPatchSchema = {
+export const booksPatchSchema = {
   type: 'object',
   properties: {
     title: {
@@ -46,7 +46,7 @@ const booksPatchSchema = {
   additionalProperties: false,
 };
 
-const querySchema = {
+export const querySchema = {
   type: 'object',
   properties: {
     author: {
@@ -57,7 +57,7 @@ const querySchema = {
   additionalProperties: false,
 };
 
-const bookIdParamSchema = {
+export const bookIdParamSchema = {
   type: 'object',
   properties: {
     id: {
@@ -70,7 +70,7 @@ const bookIdParamSchema = {
   additionalProperties: false,
 };
 
-const configSchema = {
+export const configSchema = {
   type: 'object',
   properties: {
     PORT: {
@@ -89,12 +89,4 @@ const configSchema = {
   },
   required: ['PORT', 'HOSTNAME', 'NODE_ENV'],
   additionalProperties: false,
-};
-
-module.exports = {
-  bookSchema,
-  booksPatchSchema,
-  querySchema,
-  bookIdParamSchema,
-  configSchema,
 };

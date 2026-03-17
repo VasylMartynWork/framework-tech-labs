@@ -2,14 +2,14 @@
  * Validator module using AJV
  */
 
-const Ajv = require('ajv');
-const {
+import Ajv from 'ajv';
+import {
   bookSchema,
   booksPatchSchema,
   querySchema,
   bookIdParamSchema,
   configSchema,
-} = require('./schemas');
+} from './schemas.js';
 
 const ajv = new Ajv();
 
@@ -25,7 +25,7 @@ const validateConfig = ajv.compile(configSchema);
  * @param {*} data - Data to validate
  * @returns {Object} - { valid: boolean, errors: string[] }
  */
-function validateBookData(data) {
+export function validateBookData(data) {
   const valid = validateBook(data);
   if (!valid) {
     const errors = validateBook.errors.map((err) => `${err.instancePath || 'root'} ${err.message}`);
@@ -39,7 +39,7 @@ function validateBookData(data) {
  * @param {*} data - Data to validate
  * @returns {Object} - { valid: boolean, errors: string[] }
  */
-function validateBookPatchData(data) {
+export function validateBookPatchData(data) {
   const valid = validateBookPatch(data);
   if (!valid) {
     const errors = validateBookPatch.errors.map(
@@ -55,7 +55,7 @@ function validateBookPatchData(data) {
  * @param {*} data - Query data to validate
  * @returns {Object} - { valid: boolean, errors: string[] }
  */
-function validateQueryParams(data) {
+export function validateQueryParams(data) {
   const valid = validateQuery(data);
   if (!valid) {
     const errors = validateQuery.errors.map(
@@ -71,7 +71,7 @@ function validateQueryParams(data) {
  * @param {*} data - ID parameter data to validate
  * @returns {Object} - { valid: boolean, errors: string[] }
  */
-function validateBookIdParams(data) {
+export function validateBookIdParams(data) {
   const valid = validateBookIdParam(data);
   if (!valid) {
     const errors = validateBookIdParam.errors.map(
@@ -87,7 +87,7 @@ function validateBookIdParams(data) {
  * @param {*} data - Config data to validate
  * @returns {Object} - { valid: boolean, errors: string[] }
  */
-function validateConfigData(data) {
+export function validateConfigData(data) {
   const valid = validateConfig(data);
   if (!valid) {
     const errors = validateConfig.errors.map(
@@ -97,11 +97,3 @@ function validateConfigData(data) {
   }
   return { valid: true, errors: [] };
 }
-
-module.exports = {
-  validateBookData,
-  validateBookPatchData,
-  validateQueryParams,
-  validateBookIdParams,
-  validateConfigData,
-};
