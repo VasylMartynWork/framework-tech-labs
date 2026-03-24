@@ -1,79 +1,50 @@
 /**
- * Routes handler
+ * Route definitions for Fastify application
+ * All routes are registered with JSON Schema validation and response serialization
  */
 
-import { getHealth } from '#controllers/health';
+import { getHealth, getHealthDetails } from '#controllers/health';
 import { getBooks, createBook, patchBook, deleteBookById } from '#controllers/books';
-import { parseUrl, parseRequestBody } from '#utils';
-import { logRequest } from '#utils/logger';
-import { HTTP_STATUS_CODES, MESSAGES } from '#constants';
+import {
+  getHealthSchema,
+  getHealthDetailsSchema,
+} from '#schemas/health';
+import {
+  getBooksSchema,
+  createBookSchema,
+  patchBookSchema,
+  deleteBookSchema,
+} from '#schemas/books';
 
 /**
- * Handle incoming HTTP requests and route to appropriate controllers
- * @param {IncomingMessage} req - Request object
- * @param {OutgoingMessage} res - Response object
+ * Register all routes with Fastify
+ * @param {FastifyInstance} fastify - Fastify instance
+ * @param {Object} _options - Options passed to the plugin
  * @returns {Promise<void>}
  */
-export async function router(req, res) {
-  const method = req.method;
-  const parsedUrl = parseUrl(req.url, req.headers);
-  const pathname = parsedUrl.pathname;
-  const queryParams = Object.fromEntries(parsedUrl.searchParams);
+export async function registerRoutes(fastify, _options) {
+  // GET /health - Public health check
+  fastify.get('/health', { schema: getHealthSchema }, getHealth);
 
-  res.setHeader('Content-Type', 'application/json; charset=utf-8');
+  // GET /health/details - Admin health check (requires API key)
+  fastify.get(
+    '/health/details',
+    {
+      schema: getHealthDetailsSchema,
+      onRequest: [fastify.validateAdminApiKey],
+    },
+    getHealthDetails,
+  );
 
-  // Wrap res.end to log requests
-  const originalEnd = res.end;
-  res.end = function (...args) {
-    logRequest(method, pathname, res.statusCode);
-    return originalEnd.apply(res, args);
-  };
+  // GET /books - Get all books with optional author filter
+  fastify.get('/books', { schema: getBooksSchema }, getBooks);
 
-  try {
-    // GET /health - Health check
-    if (method === 'GET' && pathname === '/health') {
-      getHealth(res);
-      return;
-    }
+  // POST /books - Create a new book
+  fastify.post('/books', { schema: createBookSchema }, createBook);
 
-    // GET /books - Get all books with optional author filter
-    if (method === 'GET' && pathname === '/books') {
-      getBooks(queryParams, res);
-      return;
-    }
+  // PATCH /books/:id - Update a book
+  fastify.patch('/books/:id', { schema: patchBookSchema }, patchBook);
 
-    // POST /books - Create new book
-    if (method === 'POST' && pathname === '/books') {
-      const bodyData = await parseRequestBody(req);
-      createBook(bodyData, res);
-      return;
-    }
-
-    // PATCH /books/:id - Update book
-    if (method === 'PATCH' && pathname.startsWith('/books/')) {
-      const bookId = pathname.split('/')[2];
-      const bodyData = await parseRequestBody(req);
-      patchBook(bookId, bodyData, res);
-      return;
-    }
-
-    // DELETE /books/:id - Delete book
-    if (method === 'DELETE' && pathname.startsWith('/books/')) {
-      const bookId = pathname.split('/')[2];
-      deleteBookById(bookId, res);
-      return;
-    }
-
-    // 404 - Route not found
-    res.statusCode = HTTP_STATUS_CODES.NOT_FOUND;
-    res.end(JSON.stringify({ error: MESSAGES.ENDPOINT_NOT_FOUND }));
-  } catch (error) {
-    if (error.message === 'Invalid JSON format') {
-      res.statusCode = HTTP_STATUS_CODES.BAD_REQUEST;
-      res.end(JSON.stringify({ error: MESSAGES.INVALID_JSON }));
-    } else {
-      res.statusCode = HTTP_STATUS_CODES.INTERNAL_SERVER_ERROR;
-      res.end(JSON.stringify({ error: 'Internal server error' }));
-    }
-  }
+  // DELETE /books/:id - Delete a book
+  fastify.delete('/books/:id', { schema: deleteBookSchema }, deleteBookById);
 }

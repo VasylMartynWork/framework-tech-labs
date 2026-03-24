@@ -1,16 +1,29 @@
 /**
- * Health check controller
+ * Health check controller for Fastify
  */
-
-import { HTTP_STATUS_CODES } from '#constants';
 
 /**
- * Get health status endpoint
- * @param {OutgoingMessage} res - Response object
+ * GET /health - Public health check endpoint
+ * @param {FastifyRequest} _request - Request object
+ * @param {FastifyReply} reply - Reply object
  * @returns {void}
  */
-export function getHealth(res) {
+export async function getHealth(_request, reply) {
+  return reply.send({
+    status: 'ok',
+  });
+}
+
+/**
+ * GET /health/details - Admin health check with detailed server info
+ * Requires valid ADMIN_API_KEY in x-api-key header
+ * @param {FastifyRequest} request - Request object
+ * @param {FastifyReply} reply - Reply object
+ * @returns {void}
+ */
+export async function getHealthDetails(request, reply) {
   const healthData = {
+    status: 'ok',
     pid: process.pid,
     nodeVersion: process.version,
     platform: process.platform,
@@ -18,6 +31,5 @@ export function getHealth(res) {
     memoryUsage: process.memoryUsage(),
   };
 
-  res.statusCode = HTTP_STATUS_CODES.OK;
-  res.end(JSON.stringify(healthData, null, 2));
+  return reply.send(healthData);
 }

@@ -1,32 +1,41 @@
 /**
- * Application configuration with AJV validation
+ * Application configuration using @fastify/env
+ * 
+ * This module exports a schema for environment variable validation.
+ * The actual validation is done by the @fastify/env plugin in index.js
+ * 
+ * Environment variables:
+ * - NODE_ENV: 'development' or 'production'
+ * - PORT: Server port (default: 3000)
+ * - HOSTNAME: Server hostname (default: localhost)
+ * - ADMIN_API_KEY: API key for admin endpoints
+ * - CORS_ORIGIN: CORS origin configuration
  */
 
-import { validateConfigData } from '#validators/validator';
-
-// Check if all required environment variables are set and parse them
-const envVars = {
-  PORT: parseInt(process.env.PORT, 10),
-  HOSTNAME: process.env.HOSTNAME,
-  NODE_ENV: process.env.NODE_ENV,
+export const envSchema = {
+  type: 'object',
+  required: ['PORT', 'NODE_ENV', 'ADMIN_API_KEY'],
+  properties: {
+    PORT: {
+      type: 'string',
+      default: '3000',
+    },
+    HOSTNAME: {
+      type: 'string',
+      default: 'localhost',
+    },
+    NODE_ENV: {
+      type: 'string',
+      enum: ['development', 'production'],
+      default: 'development',
+    },
+    ADMIN_API_KEY: {
+      type: 'string',
+      description: 'API key for admin endpoints',
+    },
+    CORS_ORIGIN: {
+      type: 'string',
+      default: '*',
+    },
+  },
 };
-
-// Validate configuration using AJV
-const { valid, errors } = validateConfigData(envVars);
-
-if (!valid) {
-  console.error('Configuration validation failed:');
-  errors.forEach((error) => console.error(`  - ${error}`));
-  console.error('\nPlease check your .env file or environment variables.');
-  process.exit(1);
-}
-
-export const config = {
-  PORT: envVars.PORT,
-  HOSTNAME: envVars.HOSTNAME,
-  NODE_ENV: envVars.NODE_ENV,
-  IS_DEVELOPMENT: envVars.NODE_ENV === 'development',
-  IS_PRODUCTION: envVars.NODE_ENV === 'production',
-};
-
-export default config;

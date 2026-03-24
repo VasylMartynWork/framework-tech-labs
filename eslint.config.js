@@ -42,6 +42,14 @@ export default [
       'no-console': ['warn', { allow: ['warn', 'error', 'log'] }],
       'no-multiple-empty-lines': ['error', { max: 1, maxEOF: 0 }],
       'eol-last': ['error', 'always'],
+      'no-restricted-properties': [
+        'error',
+        {
+          object: 'process',
+          property: 'env',
+          message: 'Use config module instead of process.env. This ensures environment variables are validated through @fastify/env.',
+        },
+      ],
     },
   },
 ];

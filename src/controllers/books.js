@@ -1,176 +1,117 @@
 /**
- * Books controller with AJV validation
+ * Books Controller
+ * Handles HTTP request/response for book operations
+ * Delegates business logic to service layer
+ * Uses Fastify's native JSON Schema validation
  */
 
-import { getAllBooks, getBooksByAuthor, addBook, updateBook, deleteBook } from '#data/books';
-import {
-  validateBookData,
-  validateBookPatchData,
-  validateQueryParams,
-  validateBookIdParams,
-} from '#validators/validator';
-import { HTTP_STATUS_CODES, MESSAGES } from '#constants';
+import * as bookService from '#services/books';
+import { MESSAGES } from '#constants';
 
 /**
- * Get all books with optional author filter
- * @param {Object} queryParams - Query parameters
- * @param {OutgoingMessage} res - Response object
- * @returns {void}
+ * GET /books - Get all books with optional author filter
+ * Query validation done by Fastify using JSON Schema
+ * Delegates to service for business logic
+ * @param {FastifyRequest} request - Request with validated querystring
+ * @param {FastifyReply} reply - Reply object with helper methods
+ * @returns {Promise<void>}
  */
-export function getBooks(queryParams, res) {
-  // Validate query parameters
-  const { valid, errors } = validateQueryParams(queryParams);
-  if (!valid) {
-    res.statusCode = HTTP_STATUS_CODES.BAD_REQUEST;
-    res.end(
-      JSON.stringify({
-        error: 'Invalid query parameters',
-        details: errors,
-      }),
-    );
-    return;
+export async function getBooks(request, reply) {
+  try {
+    const books = await bookService.getAllBooks({
+      author: request.query.author,
+    });
+
+    return reply.send({
+      total: books.length,
+      books,
+    });
+  } catch (error) {
+    request.server.log.error(error, 'Error fetching books');
+    return reply.code(500).send({
+      error: MESSAGES.INTERNAL_ERROR,
+    });
   }
-
-  const authorQuery = queryParams.author || null;
-  let filteredBooks = getAllBooks();
-
-  if (authorQuery) {
-    filteredBooks = getBooksByAuthor(authorQuery);
-  }
-
-  res.statusCode = HTTP_STATUS_CODES.OK;
-  res.end(
-    JSON.stringify({
-      total: filteredBooks.length,
-      books: filteredBooks,
-    }),
-  );
 }
 
 /**
- * Create a new book
- * @param {Object} bookData - Book data from request body
- * @param {OutgoingMessage} res - Response object
- * @returns {void}
+ * POST /books - Create a new book
+ * Body validation done by Fastify using JSON Schema
+ * Delegates to service for business logic and validation
+ * @param {FastifyRequest} request - Request with validated body
+ * @param {FastifyReply} reply - Reply object with helper methods
+ * @returns {Promise<void>}
  */
-export function createBook(bookData, res) {
-  // Validate book data
-  const { valid, errors } = validateBookData(bookData);
-  if (!valid) {
-    res.statusCode = HTTP_STATUS_CODES.BAD_REQUEST;
-    res.end(
-      JSON.stringify({
-        error: 'Validation failed',
-        details: errors,
-      }),
-    );
-    return;
-  }
+export async function createBook(request, reply) {
+  try {
+    const newBook = await bookService.createBook(request.body);
 
-  const newBook = addBook(bookData);
-
-  res.statusCode = HTTP_STATUS_CODES.CREATED;
-  res.end(
-    JSON.stringify({
+    return reply.code(201).send({
       message: MESSAGES.BOOK_ADDED,
       book: newBook,
-    }),
-  );
+    });
+  } catch (error) {
+    request.server.log.warn({ error: error.message }, 'Validation error');
+    return reply.badRequest({
+      error: error.message || MESSAGES.INVALID_REQUEST,
+    });
+  }
 }
 
 /**
- * Update a book by ID
- * @param {string} bookId - Book ID from URL params
- * @param {Object} updateData - Update data from request body
- * @param {OutgoingMessage} res - Response object
- * @returns {void}
+ * PATCH /books/:id - Update a book by ID
+ * Params and body validation done by Fastify using JSON Schema
+ * Delegates to service for business logic
+ * @param {FastifyRequest} request - Request with validated params and body
+ * @param {FastifyReply} reply - Reply object with helper methods
+ * @returns {Promise<void>}
  */
-export function patchBook(bookId, updateData, res) {
-  // Validate ID parameter
-  const { valid: idValid, errors: idErrors } = validateBookIdParams({ id: bookId });
-  if (!idValid) {
-    res.statusCode = HTTP_STATUS_CODES.BAD_REQUEST;
-    res.end(
-      JSON.stringify({
-        error: 'Invalid book ID',
-        details: idErrors,
-      }),
-    );
-    return;
-  }
+export async function patchBook(request, reply) {
+  try {
+    const id = parseInt(request.params.id, 10);
 
-  // Validate update data
-  const { valid: dataValid, errors: dataErrors } = validateBookPatchData(updateData);
-  if (!dataValid) {
-    res.statusCode = HTTP_STATUS_CODES.BAD_REQUEST;
-    res.end(
-      JSON.stringify({
-        error: 'Validation failed',
-        details: dataErrors,
-      }),
-    );
-    return;
-  }
+    const updatedBook = await bookService.updateBook(id, request.body);
 
-  const id = parseInt(bookId, 10);
-  const updatedBook = updateBook(id, updateData);
+    if (!updatedBook) {
+      return reply.notFound(MESSAGES.BOOK_NOT_FOUND);
+    }
 
-  if (!updatedBook) {
-    res.statusCode = HTTP_STATUS_CODES.NOT_FOUND;
-    res.end(
-      JSON.stringify({
-        error: MESSAGES.BOOK_NOT_FOUND,
-      }),
-    );
-    return;
-  }
-
-  res.statusCode = HTTP_STATUS_CODES.OK;
-  res.end(
-    JSON.stringify({
+    return reply.send({
       message: MESSAGES.BOOK_UPDATED,
       book: updatedBook,
-    }),
-  );
+    });
+  } catch (error) {
+    request.server.log.warn({ error: error.message }, 'Validation error');
+    return reply.badRequest({
+      error: error.message || MESSAGES.INVALID_REQUEST,
+    });
+  }
 }
 
 /**
- * Delete a book by ID
- * @param {string} bookId - Book ID from URL params
- * @param {OutgoingMessage} res - Response object
- * @returns {void}
+ * DELETE /books/:id - Delete a book by ID
+ * Params validation done by Fastify using JSON Schema
+ * Delegates to service for business logic
+ * @param {FastifyRequest} request - Request with validated params
+ * @param {FastifyReply} reply - Reply object with helper methods
+ * @returns {Promise<void>}
  */
-export function deleteBookById(bookId, res) {
-  // Validate ID parameter
-  const { valid, errors } = validateBookIdParams({ id: bookId });
-  if (!valid) {
-    res.statusCode = HTTP_STATUS_CODES.BAD_REQUEST;
-    res.end(
-      JSON.stringify({
-        error: 'Invalid book ID',
-        details: errors,
-      }),
-    );
-    return;
-  }
+export async function deleteBookById(request, reply) {
+  try {
+    const id = parseInt(request.params.id, 10);
+    const deleted = await bookService.deleteBook(id);
 
-  const id = parseInt(bookId, 10);
-  const deleted = deleteBook(id);
+    if (!deleted) {
+      return reply.notFound(MESSAGES.BOOK_NOT_FOUND);
+    }
 
-  if (!deleted) {
-    res.statusCode = HTTP_STATUS_CODES.NOT_FOUND;
-    res.end(
-      JSON.stringify({
-        error: MESSAGES.BOOK_NOT_FOUND_DELETE,
-      }),
-    );
-    return;
-  }
-
-  res.statusCode = HTTP_STATUS_CODES.OK;
-  res.end(
-    JSON.stringify({
+    return reply.send({
       message: MESSAGES.BOOK_REMOVED,
-    }),
-  );
+    });
+  } catch (error) {
+    request.server.log.error(error, 'Error deleting book');
+    return reply.code(500).send({
+      error: MESSAGES.INTERNAL_ERROR,
+    });
+  }
 }
