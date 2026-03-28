@@ -1,9 +1,9 @@
 /**
  * Application configuration using @fastify/env
- * 
+ *
  * This module exports a schema for environment variable validation.
  * The actual validation is done by the @fastify/env plugin in index.js
- * 
+ *
  * Environment variables:
  * - NODE_ENV: 'development' or 'production'
  * - PORT: Server port (default: 3000)

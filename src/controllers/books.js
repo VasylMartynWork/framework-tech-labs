@@ -7,6 +7,8 @@
 
 import * as bookService from '#services/books';
 import { MESSAGES } from '#constants';
+import { convertToCsv, parseFromCsv, validateImportRecord } from '#utils/csv';
+import { buildImageUrl } from '#utils/file';
 
 /**
  * GET /books - Get all books with optional author filter
@@ -22,9 +24,15 @@ export async function getBooks(request, reply) {
       author: request.query.author,
     });
 
+    // Convert image paths to full URLs
+    const booksWithUrls = books.map((book) => ({
+      ...book,
+      image: buildImageUrl(book.image, request),
+    }));
+
     return reply.send({
-      total: books.length,
-      books,
+      total: booksWithUrls.length,
+      books: booksWithUrls,
     });
   } catch (error) {
     request.server.log.error(error, 'Error fetching books');
@@ -48,7 +56,10 @@ export async function createBook(request, reply) {
 
     return reply.code(201).send({
       message: MESSAGES.BOOK_ADDED,
-      book: newBook,
+      book: {
+        ...newBook,
+        image: buildImageUrl(newBook.image, request),
+      },
     });
   } catch (error) {
     request.server.log.warn({ error: error.message }, 'Validation error');
@@ -78,7 +89,10 @@ export async function patchBook(request, reply) {
 
     return reply.send({
       message: MESSAGES.BOOK_UPDATED,
-      book: updatedBook,
+      book: {
+        ...updatedBook,
+        image: buildImageUrl(updatedBook.image, request),
+      },
     });
   } catch (error) {
     request.server.log.warn({ error: error.message }, 'Validation error');
@@ -110,6 +124,202 @@ export async function deleteBookById(request, reply) {
     });
   } catch (error) {
     request.server.log.error(error, 'Error deleting book');
+    return reply.code(500).send({
+      error: MESSAGES.INTERNAL_ERROR,
+    });
+  }
+}
+
+/**
+ * GET /items/export - Export all books as CSV
+ * Returns CSV with all book records
+ * Image paths are converted to full URLs
+ * @param {FastifyRequest} request
+ * @param {FastifyReply} reply
+ * @returns {Promise<void>}
+ */
+export async function exportBooks(request, reply) {
+  try {
+    const books = await bookService.getAllBooks();
+
+    // Convert image paths to full URLs
+    const booksWithUrls = books.map((book) => ({
+      ...book,
+      image: buildImageUrl(book.image, request),
+    }));
+
+    const columns = ['id', 'title', 'author', 'year', 'genre', 'image'];
+    const csv = convertToCsv(booksWithUrls, columns);
+
+    reply.headers({
+      'Content-Disposition': 'attachment; filename="items.csv"',
+      'Content-Type': 'text/csv; charset=utf-8',
+    });
+
+    return reply.send(csv);
+  } catch (error) {
+    request.server.log.error(error, 'Error exporting books');
+    return reply.code(500).send({
+      error: MESSAGES.INTERNAL_ERROR,
+    });
+  }
+}
+
+/**
+ * POST /items/import - Import books from CSV or JSON file
+ * Validates each record before saving
+ * Returns report with imported/rejected counts
+ * @param {FastifyRequest} request
+ * @param {FastifyReply} reply
+ * @returns {Promise<void>}
+ */
+export async function importBooks(request, reply) {
+  try {
+    const data = await request.file();
+
+    if (!data) {
+      return reply.badRequest({
+        error: 'No file provided',
+      });
+    }
+
+    const fileContent = await data.toBuffer();
+    const fileString = fileContent.toString('utf-8');
+    const fileName = data.filename.toLowerCase();
+
+    const importedIds = [];
+    const rejectedRecords = [];
+    let records = [];
+
+    // Parse based on file type
+    if (fileName.endsWith('.csv')) {
+      records = parseFromCsv(fileString, ['title', 'author', 'year', 'genre']);
+    } else if (fileName.endsWith('.json')) {
+      try {
+        const parsed = JSON.parse(fileString);
+        records = Array.isArray(parsed) ? parsed : [parsed];
+      } catch (parseError) {
+        return reply.badRequest({
+          error: 'Invalid JSON format',
+          details: parseError.message,
+        });
+      }
+    } else {
+      return reply.badRequest({
+        error: 'Unsupported file format. Please use CSV or JSON.',
+      });
+    }
+
+    // Process each record
+    for (let i = 0; i < records.length; i++) {
+      const record = records[i];
+      const validation = validateImportRecord(record);
+
+      if (!validation.valid) {
+        rejectedRecords.push({
+          rowNumber: i + 1,
+          reason: validation.errors.join('; '),
+        });
+        continue;
+      }
+
+      try {
+        // Create book with validated data
+        const createdBook = await bookService.createBook({
+          title: record.title,
+          author: record.author,
+          year: record.year ? parseInt(record.year, 10) : undefined,
+          genre: record.genre || '',
+        });
+
+        importedIds.push(createdBook.id);
+      } catch (error) {
+        rejectedRecords.push({
+          rowNumber: i + 1,
+          reason: error.message || 'Failed to create book',
+        });
+      }
+    }
+
+    return reply.code(201).send({
+      message: 'Import completed',
+      imported: importedIds.length,
+      rejected: rejectedRecords.length,
+      importedIds,
+      rejectedRecords,
+    });
+  } catch (error) {
+    request.server.log.error(error, 'Error importing books');
+    return reply.code(500).send({
+      error: MESSAGES.INTERNAL_ERROR,
+    });
+  }
+}
+
+/**
+ * POST /items/:id/image - Upload image for a book
+ * Accepts only image/jpeg or image/png, max 5MB
+ * Saves to uploads/{id}/image.{ext}
+ * Updates book record with image path
+ * @param {FastifyRequest} request
+ * @param {FastifyReply} reply
+ * @returns {Promise<void>}
+ */
+export async function uploadBookImage(request, reply) {
+  try {
+    const id = parseInt(request.params.id, 10);
+
+    // Check if book exists
+    const book = await bookService.getBookById(id);
+    if (!book) {
+      return reply.notFound(MESSAGES.BOOK_NOT_FOUND);
+    }
+
+    // Get uploaded file
+    const data = await request.file();
+    if (!data) {
+      return reply.badRequest({
+        error: 'No file provided',
+      });
+    }
+
+    // Validate mime type
+    const validMimeTypes = ['image/jpeg', 'image/png'];
+    if (!validMimeTypes.includes(data.mimetype)) {
+      return reply.badRequest({
+        error: 'Only JPEG and PNG images are supported',
+      });
+    }
+
+    // Get file extension from mime type
+    const ext = data.mimetype === 'image/jpeg' ? 'jpg' : 'png';
+
+    // Read file buffer and check size (5MB max)
+    const fileBuffer = await data.toBuffer();
+    const maxSizeBytes = 5 * 1024 * 1024; // 5MB
+    if (fileBuffer.length > maxSizeBytes) {
+      return reply.badRequest({
+        error: `File size exceeds 5MB limit (received: ${Math.round(fileBuffer.length / 1024 / 1024)}MB)`,
+      });
+    }
+
+    // Use file storage service to save image
+    const imagePath = await bookService.saveBookImage(id, fileBuffer, ext);
+
+    // Update book with image path
+    const updatedBook = await bookService.updateBook(id, {
+      image: imagePath,
+    });
+
+    return reply.code(200).send({
+      message: 'Image uploaded successfully',
+      book: {
+        ...updatedBook,
+        image: buildImageUrl(updatedBook.image, request),
+      },
+    });
+  } catch (error) {
+    request.server.log.error(error, 'Error uploading image');
     return reply.code(500).send({
       error: MESSAGES.INTERNAL_ERROR,
     });

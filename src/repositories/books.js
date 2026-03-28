@@ -1,85 +1,166 @@
 /**
  * Books Repository
  * Handles all data persistence operations for books
- * Abstraction layer over the storage mechanism (in-memory array)
+ * Stores each book as a separate JSON file in data/items/{id}.json
+ * Uses atomic writes (tmp file + rename) for data consistency
  */
 
-let BOOKS = [
-  { id: 1, title: 'Kobzar', author: 'Shevchenko', year: 1840 },
-  { id: 2, title: 'Lisova pisnia', author: 'Lesia Ukrainka', year: 1911 },
-  { id: 3, title: 'Tini zabutykh predkiv', author: 'Kotsiubynsky', year: 1911 },
-];
+import { ItemModel } from '#models/item.model';
+import {
+  atomicWrite,
+  readJsonFile,
+  deleteFile,
+  listFiles,
+  getItemFilePath,
+  ensureDir,
+  DATA_ITEMS_DIR,
+} from '#utils/file';
 
 /**
  * Get all books from repository
- * @returns {Array} - Array of all books
+ * Reads all files from data/items/ directory
+ * @returns {Promise<Array>} - Array of all books
+ * @throws {Error} - Directory read error
  */
-export function findAll() {
-  return [...BOOKS];
+export async function findAll() {
+  try {
+    await ensureDir(DATA_ITEMS_DIR);
+    const files = await listFiles(DATA_ITEMS_DIR);
+
+    const books = [];
+    for (const file of files) {
+      if (file.endsWith('.json')) {
+        const filePath = getItemFilePath(file.replace('.json', ''));
+        try {
+          const book = await readJsonFile(filePath);
+          books.push(book);
+        } catch (error) {
+          // Skip corrupted files, log warning
+          console.warn(`Failed to read book file ${file}:`, error.message);
+        }
+      }
+    }
+
+    // Sort by ID for consistent ordering
+    return books.sort((a, b) => a.id - b.id);
+  } catch (error) {
+    console.error('Error reading all books:', error.message);
+    throw error;
+  }
 }
 
 /**
  * Get book by ID from repository
+ * Reads specific file from data/items/{id}.json
  * @param {number} id - Book ID
- * @returns {Object|null} - Book object or null if not found
+ * @returns {Promise<Object|null>} - Book object or null if not found
+ * @throws {Error} - File read error (except ENOENT)
  */
-export function findById(id) {
-  return BOOKS.find((book) => book.id === id) || null;
+export async function findById(id) {
+  const filePath = getItemFilePath(id);
+  try {
+    return await readJsonFile(filePath);
+  } catch (error) {
+    if (error.message.includes('not found')) {
+      return null;
+    }
+    throw error;
+  }
 }
 
 /**
  * Get books by author name (case-insensitive partial match)
  * @param {string} author - Author name to search for
- * @returns {Array} - Filtered books array
+ * @returns {Promise<Array>} - Filtered books array
  */
-export function findByAuthor(author) {
-  return BOOKS.filter((book) =>
-    book.author.toLowerCase().includes(author.toLowerCase()),
-  );
+export async function findByAuthor(author) {
+  const books = await findAll();
+  return books.filter((book) => book.author.toLowerCase().includes(author.toLowerCase()));
 }
 
 /**
  * Create new book in repository
- * Generates ID automatically based on max existing ID
- * @param {Object} bookData - Book data (title, author, year optional)
- * @returns {Object} - Created book with generated ID
+ * Generates ID automatically, creates file at data/items/{id}.json
+ * Uses atomic write (tmp file + rename) for data consistency
+ * @param {Object} bookData - Book data
+ * @returns {Promise<Object>} - Created book with generated ID
+ * @throws {Error} - File write error, ID generation error
  */
-export function create(bookData) {
-  const newBook = {
-    id: Math.max(...BOOKS.map((b) => b.id), 0) + 1,
-    title: bookData.title,
-    author: bookData.author,
-    year: bookData.year || new Date().getFullYear(),
-  };
-  BOOKS.push(newBook);
-  return { ...newBook };
+export async function create(bookData) {
+  try {
+    await ensureDir(DATA_ITEMS_DIR);
+
+    // Generate new ID: find max existing ID and increment
+    const allBooks = await findAll();
+    const maxId = allBooks.length > 0 ? Math.max(...allBooks.map((b) => b.id)) : 0;
+    const newId = maxId + 1;
+
+    // Create book object with model defaults
+    const newBook = {
+      ...ItemModel,
+      id: newId,
+      title: bookData.title,
+      author: bookData.author,
+      year: bookData.year !== undefined ? bookData.year : ItemModel.year,
+      genre: bookData.genre !== undefined ? bookData.genre : ItemModel.genre,
+      image: bookData.image !== undefined ? bookData.image : ItemModel.image,
+    };
+
+    // Write to file atomically
+    const filePath = getItemFilePath(newId);
+    await atomicWrite(filePath, newBook);
+
+    return { ...newBook };
+  } catch (error) {
+    console.error('Error creating book:', error.message);
+    throw error;
+  }
 }
 
 /**
  * Update book by ID in repository
+ * Reads file, applies updates, writes back atomically
  * @param {number} id - Book ID
  * @param {Object} updates - Fields to update
- * @returns {Object|null} - Updated book or null if not found
+ * @returns {Promise<Object|null>} - Updated book or null if not found
+ * @throws {Error} - File read/write error
  */
-export function update(id, updates) {
-  const bookIndex = BOOKS.findIndex((book) => book.id === id);
-  if (bookIndex === -1) return null;
+export async function update(id, updates) {
+  try {
+    const book = await findById(id);
+    if (!book) return null;
 
-  // Prevent changing ID
-  const safeUpdates = { ...updates };
-  delete safeUpdates.id;
+    // Prevent changing ID
+    const safeUpdates = { ...updates };
+    delete safeUpdates.id;
 
-  BOOKS[bookIndex] = { ...BOOKS[bookIndex], ...safeUpdates };
-  return { ...BOOKS[bookIndex] };
+    // Merge updates into existing book
+    const updatedBook = { ...book, ...safeUpdates };
+
+    // Write to file atomically
+    const filePath = getItemFilePath(id);
+    await atomicWrite(filePath, updatedBook);
+
+    return { ...updatedBook };
+  } catch (error) {
+    console.error(`Error updating book ${id}:`, error.message);
+    throw error;
+  }
 }
 
 /**
  * Delete book by ID from repository
+ * Removes file at data/items/{id}.json
  * @param {number} id - Book ID
- * @returns {boolean} - True if deleted, false if not found
+ * @returns {Promise<boolean>} - True if deleted, false if not found
+ * @throws {Error} - File delete error
  */
-export function remove(id) {
-  const initialLength = BOOKS.length;
-  BOOKS = BOOKS.filter((book) => book.id !== id);
-  return BOOKS.length < initialLength;
+export async function remove(id) {
+  try {
+    const filePath = getItemFilePath(id);
+    return await deleteFile(filePath);
+  } catch (error) {
+    console.error(`Error deleting book ${id}:`, error.message);
+    throw error;
+  }
 }

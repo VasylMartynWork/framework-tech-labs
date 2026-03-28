@@ -1,6 +1,6 @@
 /**
  * Main Fastify application file
- * 
+ *
  * Sets up:
  * - Fastify server with pino logger
  * - Environment variable validation with @fastify/env
@@ -20,6 +20,8 @@ import FastifySensible from '@fastify/sensible';
 import { envSchema } from '#config';
 import { registerRoutes } from '#routes';
 import { MESSAGES } from '#constants';
+import { isMigrationNeeded } from '#migrations/migrate';
+import { createBackup } from '#utils/backup';
 
 /**
  * Create Fastify instance with pino logger
@@ -68,9 +70,7 @@ async function registerPlugins(fastify) {
   // - development: allow all origins ('*')
   // - production: allow only specific origin from CORS_ORIGIN env var
   await fastify.register(FastifyCors, {
-    origin: fastify.config.NODE_ENV === 'production'
-      ? fastify.config.CORS_ORIGIN
-      : '*',
+    origin: fastify.config.NODE_ENV === 'production' ? fastify.config.CORS_ORIGIN : '*',
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'],
     credentials: fastify.config.NODE_ENV === 'production',
   });
@@ -91,7 +91,7 @@ async function registerPlugins(fastify) {
  * Hook to validate ADMIN_API_KEY from x-api-key header
  * Returns 401 Unauthorized if key is missing or invalid
  * Used on protected endpoints like GET /health/details
- * 
+ *
  * @param {FastifyRequest} request - Request object
  * @param {FastifyReply} reply - Reply object
  * @throws {Error} - Throws error with 401 status if validation fails
@@ -110,12 +110,12 @@ async function validateAdminApiKey(request, reply) {
 
 /**
  * Configure global error handler for centralized error logging and response formatting
- * 
+ *
  * Distinguishes between:
  * - Validation errors (from JSON Schema, handled by Fastify)
  * - Custom errors thrown by controllers
  * - Unexpected errors
- * 
+ *
  * @param {Error} error - Error object
  * @param {FastifyRequest} request - Request object
  * @param {FastifyReply} reply - Reply object
@@ -124,17 +124,23 @@ function setupErrorHandler(fastify) {
   fastify.setErrorHandler((error, request, reply) => {
     // Log error with appropriate level
     if (error.statusCode >= 500) {
-      fastify.log.error({
-        err: error,
-        url: request.url,
-        method: request.method,
-      }, 'Unhandled error');
+      fastify.log.error(
+        {
+          err: error,
+          url: request.url,
+          method: request.method,
+        },
+        'Unhandled error',
+      );
     } else {
-      fastify.log.warn({
-        statusCode: error.statusCode,
-        url: request.url,
-        method: request.method,
-      }, 'Client error');
+      fastify.log.warn(
+        {
+          statusCode: error.statusCode,
+          url: request.url,
+          method: request.method,
+        },
+        'Client error',
+      );
     }
 
     // Handle validation errors from Fastify
@@ -157,12 +163,12 @@ function setupErrorHandler(fastify) {
 /**
  * Graceful shutdown handler
  * Closes Fastify server and exits process gracefully
- * 
+ *
  * Features:
  * - 10 second timeout for server to close
  * - Force shutdown if timeout is exceeded
  * - Proper error handling and logging
- * 
+ *
  * @param {FastifyInstance} fastify - Fastify instance
  * @param {string} signal - Signal name (SIGINT, SIGTERM, etc.)
  */
@@ -192,7 +198,7 @@ async function gracefulShutdown(fastify, signal) {
 /**
  * Register lifecycle hook for server close event
  * Logs when the server is shutting down gracefully
- * 
+ *
  * @param {FastifyInstance} fastify - Fastify instance
  */
 function setupLifecycleHooks(fastify) {
@@ -204,12 +210,12 @@ function setupLifecycleHooks(fastify) {
 
 /**
  * Setup process-level signal handlers
- * 
+ *
  * SIGINT: Ctrl+C in terminal
  * SIGTERM: Kill signal from container orchestration or supervisor
- * 
+ *
  * Both trigger graceful shutdown
- * 
+ *
  * @param {FastifyInstance} fastify - Fastify instance
  */
 function setupSignalHandlers(fastify) {
@@ -219,19 +225,19 @@ function setupSignalHandlers(fastify) {
 
 /**
  * Setup global error handlers
- * 
+ *
  * uncaughtException: Thrown from synchronous code that isn't caught
  *   - Typically indicates a programming error
  *   - After this, the process should be terminated
- * 
+ *
  * unhandledRejection: Rejected Promise that has no .catch() handler
  *   - Can happen with async code that doesn't handle errors
  *   - After this, the process should be terminated
- * 
+ *
  * These are different from setErrorHandler because:
  * - setErrorHandler: Handles errors from HTTP request handlers (application-level)
  * - uncaughtException / unhandledRejection: Handles errors that escape the application entirely (process-level)
- * 
+ *
  * @param {FastifyInstance} fastify - Fastify instance
  */
 function setupGlobalErrorHandlers(fastify) {
@@ -241,10 +247,7 @@ function setupGlobalErrorHandlers(fastify) {
   });
 
   process.on('unhandledRejection', (reason, promise) => {
-    fastify.log.error(
-      { reason, promise },
-      'Unhandled Rejection - terminating process',
-    );
+    fastify.log.error({ reason, promise }, 'Unhandled Rejection - terminating process');
     gracefulShutdown(fastify, 'unhandledRejection');
   });
 }
@@ -258,6 +261,19 @@ async function start() {
   try {
     // Register plugins (must be done before routing)
     await registerPlugins(fastify);
+
+    // Check if data migration is needed
+    const migrationNeeded = await isMigrationNeeded();
+    if (migrationNeeded) {
+      fastify.log.warn('Data schema changed. Run "npm run migrate" to update existing files.');
+    }
+
+    // Create backup on startup
+    try {
+      await createBackup();
+    } catch (error) {
+      fastify.log.error(error, 'Backup creation failed - continuing anyway');
+    }
 
     // Setup error handling
     setupErrorHandler(fastify);

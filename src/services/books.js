@@ -5,6 +5,8 @@
  */
 
 import * as bookRepository from '#repositories/books';
+import { ensureDir, UPLOADS_DIR } from '#utils/file';
+import path from 'path';
 
 /**
  * Get all books, optionally filtered by author
@@ -55,7 +57,7 @@ export async function createBook(bookData) {
  * @throws {Error} - If book not found or validation fails
  */
 export async function updateBook(id, updates) {
-  const book = bookRepository.findById(id);
+  const book = await bookRepository.findById(id);
   if (!book) {
     return null;
   }
@@ -78,4 +80,29 @@ export async function updateBook(id, updates) {
  */
 export async function deleteBook(id) {
   return bookRepository.remove(id);
+}
+
+/**
+ * Save book image to disk
+ * Stores image in uploads/{id}/ directory
+ * Returns relative path for storing in book record
+ * @param {number} id - Book ID
+ * @param {Buffer} fileBuffer - Image file buffer
+ * @param {string} ext - File extension (jpg, png)
+ * @returns {Promise<string>} - Relative image path (e.g., "/{id}/image.jpg")
+ */
+export async function saveBookImage(id, fileBuffer, ext) {
+  const uploadsDir = path.join(UPLOADS_DIR, `${id}`);
+  const fileName = `image.${ext}`;
+  const filePath = path.join(uploadsDir, fileName);
+
+  // Ensure directory exists
+  await ensureDir(uploadsDir);
+
+  // Write file (using fs directly for binary data)
+  const fs = await import('fs/promises');
+  await fs.writeFile(filePath, fileBuffer);
+
+  // Return relative path for storage in book record
+  return `/${id}/${fileName}`;
 }

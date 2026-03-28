@@ -12,13 +12,17 @@
     "format": "prettier --write \"src/**/*.js\"",
     "format:check": "prettier --check \"src/**/*.js\"",
     "check": "npm run lint && npm run format:check",
-    "predev": "npm run check"
+    "predev": "npm run check",
+    "seed": "node src/scripts/seed.js",
+    "migrate": "node src/migrations/migrate.js"
   },
   "imports": {
     "#config": "./src/config/index.js",
     "#controllers/*": "./src/controllers/*.js",
     "#services/*": "./src/services/*.js",
     "#repositories/*": "./src/repositories/*.js",
+    "#models/*": "./src/models/*.js",
+    "#migrations/*": "./src/migrations/*.js",
     "#routes": "./src/routes/index.js",
     "#utils": "./src/utils/index.js",
     "#utils/*": "./src/utils/*.js",
@@ -35,14 +39,18 @@
   "devDependencies": {
     "eslint": "^10.0.3",
     "nodemon": "^3.1.14",
-    "prettier": "^3.8.1",
-    "pino-pretty": "^13.1.3"
+    "pino-pretty": "^13.1.3",
+    "prettier": "^3.8.1"
   },
   "dependencies": {
     "@fastify/cors": "^11.2.0",
     "@fastify/env": "^5.0.3",
     "@fastify/helmet": "^13.0.2",
+    "@fastify/multipart": "^9.4.0",
     "@fastify/sensible": "^6.0.4",
+    "@fastify/static": "^9.0.0",
+    "csv-parse": "^6.2.1",
+    "csv-stringify": "^6.7.0",
     "fastify": "^5.8.4",
     "pino": "^10.3.1"
   }
