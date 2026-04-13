@@ -27,11 +27,10 @@ export const createBookSchema = {
         maximum: 2100,
         description: 'Publication year (optional)',
       },
-      genre: {
-        type: 'string',
-        minLength: 1,
-        maxLength: 100,
-        description: 'Book genre (optional)',
+      genreId: {
+        type: 'integer',
+        minimum: 1,
+        description: 'Genre ID from external service (optional)',
       },
     },
     additionalProperties: false,
@@ -136,11 +135,10 @@ export const patchBookSchema = {
         maximum: 2100,
         description: 'Publication year (optional)',
       },
-      genre: {
-        type: 'string',
-        minLength: 1,
-        maxLength: 100,
-        description: 'Book genre (optional)',
+      genreId: {
+        type: 'integer',
+        minimum: 1,
+        description: 'Genre ID from external service (optional)',
       },
     },
     additionalProperties: false,
@@ -216,6 +214,49 @@ export const deleteBookSchema = {
         statusCode: { type: 'integer' },
         error: { type: 'string' },
         message: { type: 'string' },
+      },
+    },
+  },
+};
+
+// Schema for getting item details (GET /items/:id/details)
+export const getItemDetailsSchema = {
+  params: {
+    type: 'object',
+    required: ['id'],
+    properties: {
+      id: {
+        type: 'string',
+        pattern: '^[0-9]+$',
+        description: 'Item ID (must be an integer)',
+      },
+    },
+  },
+  response: {
+    200: {
+      type: 'object',
+      properties: {
+        id: { type: 'integer' },
+        title: { type: 'string' },
+        author: { type: 'string' },
+        year: { type: 'integer' },
+        genre: {
+          type: ['string', 'null'],
+          description: 'Genre name fetched from external service',
+        },
+        image: { type: ['string', 'null'] },
+      },
+    },
+    404: {
+      type: 'object',
+      properties: {
+        error: { type: 'string' },
+      },
+    },
+    500: {
+      type: 'object',
+      properties: {
+        error: { type: 'string' },
       },
     },
   },

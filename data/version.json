@@ -1,12 +1,12 @@
 {
-  "hash": "d2346e920f8251a58d6c8516a9611abb",
-  "timestamp": "2026-03-28T10:03:51.024Z",
+  "hash": "28cf5531f5d7edc82b7af84025493b0f",
+  "timestamp": "2026-04-13T06:37:33.713Z",
   "modelKeys": [
     "id",
     "title",
     "author",
     "year",
-    "genre",
+    "genreId",
     "image"
   ]
 }

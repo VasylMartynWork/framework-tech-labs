@@ -9,6 +9,7 @@ import * as bookService from '#services/books';
 import { MESSAGES } from '#constants';
 import { convertToCsv, parseFromCsv, validateImportRecord } from '#utils/csv';
 import { buildImageUrl } from '#utils/file';
+import * as itemService from '#services/items';
 
 /**
  * GET /books - Get all books with optional author filter
@@ -320,6 +321,53 @@ export async function uploadBookImage(request, reply) {
     });
   } catch (error) {
     request.server.log.error(error, 'Error uploading image');
+    return reply.code(500).send({
+      error: MESSAGES.INTERNAL_ERROR,
+    });
+  }
+}
+
+/**
+ * GET /api/v1/items/:id/details - Get item with external genre reference
+ * Fetches item from file storage and enriches with genre name from external service
+ * Includes retry logic, timeout, and caching
+ * @param {FastifyRequest} request
+ * @param {FastifyReply} reply
+ * @returns {Promise<void>}
+ */
+export async function getItemDetails(request, reply) {
+  try {
+    const id = parseInt(request.params.id, 10);
+
+    // Get item from repository
+    const item = await bookService.getBookById(id);
+    if (!item) {
+      return reply.code(404).send({
+        error: MESSAGES.BOOK_NOT_FOUND,
+      });
+    }
+
+    // Fetch external reference data (genre name) and enrich item
+    try {
+      const enrichedItem = await itemService.getItemWithReferences(id, item);
+      return reply.code(200).send({
+        ...enrichedItem,
+        image: buildImageUrl(enrichedItem.image, request),
+      });
+    } catch (fetchError) {
+      request.server.log.warn(
+        { error: fetchError.message },
+        'Failed to fetch external references, returning item without genre',
+      );
+      // Return item with null genre if external service fails
+      return reply.code(200).send({
+        ...item,
+        genre: null,
+        image: buildImageUrl(item.image, request),
+      });
+    }
+  } catch (error) {
+    request.server.log.error(error, 'Error fetching item details');
     return reply.code(500).send({
       error: MESSAGES.INTERNAL_ERROR,
     });

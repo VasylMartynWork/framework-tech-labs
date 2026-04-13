@@ -9,7 +9,7 @@ export const ItemModel = {
   title: '',
   author: '',
   year: new Date().getFullYear(),
-  genre: '',
+  genreId: null,
   image: null,
 };
 
