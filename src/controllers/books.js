@@ -7,9 +7,15 @@
 
 import * as bookService from '#services/books';
 import { MESSAGES } from '#constants';
-import { convertToCsv, parseFromCsv, validateImportRecord } from '#utils/csv';
+import { parseFromCsv, validateImportRecord } from '#utils/csv';
 import { buildImageUrl } from '#utils/file';
 import * as itemService from '#services/items';
+import { Readable, PassThrough } from 'stream';
+import { pipeline } from 'stream/promises';
+import { stringify as createCsvStringifier } from 'csv-stringify';
+import { BookAgeTransform } from '../transforms/book-age.transform.js';
+import { BooksExportTransform } from '../transforms/books-export.transform.js';
+import { appEvents } from '../events/bus.js';
 
 /**
  * GET /books - Get all books with optional author filter
@@ -55,6 +61,8 @@ export async function createBook(request, reply) {
   try {
     const newBook = await bookService.createBook(request.body);
 
+    appEvents.emit('created', newBook);
+
     return reply.code(201).send({
       message: MESSAGES.BOOK_ADDED,
       book: {
@@ -88,6 +96,8 @@ export async function patchBook(request, reply) {
       return reply.notFound(MESSAGES.BOOK_NOT_FOUND);
     }
 
+    appEvents.emit('updated', updatedBook);
+
     return reply.send({
       message: MESSAGES.BOOK_UPDATED,
       book: {
@@ -120,6 +130,8 @@ export async function deleteBookById(request, reply) {
       return reply.notFound(MESSAGES.BOOK_NOT_FOUND);
     }
 
+    appEvents.emit('deleted', { id });
+
     return reply.send({
       message: MESSAGES.BOOK_REMOVED,
     });
@@ -141,23 +153,36 @@ export async function deleteBookById(request, reply) {
  */
 export async function exportBooks(request, reply) {
   try {
-    const books = await bookService.getAllBooks();
+    const shouldTransform = request.query?.transform === 'true';
+    const columns = shouldTransform
+      ? ['id', 'title', 'author', 'year', 'genre', 'image', 'age']
+      : ['id', 'title', 'author', 'year', 'genre', 'image'];
 
-    // Convert image paths to full URLs
-    const booksWithUrls = books.map((book) => ({
-      ...book,
-      image: buildImageUrl(book.image, request),
-    }));
+    const source = Readable.from(bookService.streamBooks());
+    const output = new PassThrough();
+    const exportTransform = new BooksExportTransform({ request });
+    const csvStringifier = createCsvStringifier({
+      header: true,
+      columns,
+    });
 
-    const columns = ['id', 'title', 'author', 'year', 'genre', 'image'];
-    const csv = convertToCsv(booksWithUrls, columns);
+    const pipelineStages = [source, exportTransform];
+    if (shouldTransform) {
+      pipelineStages.push(new BookAgeTransform());
+    }
+    pipelineStages.push(csvStringifier, output);
+
+    pipeline(...pipelineStages).catch((error) => {
+      request.server.log.error(error, 'Error exporting books stream');
+      output.destroy(error);
+    });
 
     reply.headers({
       'Content-Disposition': 'attachment; filename="items.csv"',
       'Content-Type': 'text/csv; charset=utf-8',
     });
 
-    return reply.send(csv);
+    return reply.send(output);
   } catch (error) {
     request.server.log.error(error, 'Error exporting books');
     return reply.code(500).send({

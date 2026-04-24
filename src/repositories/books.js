@@ -17,6 +17,34 @@ import {
 } from '#utils/file';
 
 /**
+ * Stream all books from repository one by one
+ * Useful for endpoints that should avoid loading all records into memory
+ * @returns {AsyncGenerator<Object>} - Async iterable of books sorted by ID
+ */
+export async function* streamAll() {
+  await ensureDir(DATA_ITEMS_DIR);
+  const files = await listFiles(DATA_ITEMS_DIR);
+
+  const jsonFiles = files
+    .filter((file) => file.endsWith('.json'))
+    .sort((a, b) => {
+      const left = parseInt(a.replace('.json', ''), 10);
+      const right = parseInt(b.replace('.json', ''), 10);
+      return left - right;
+    });
+
+  for (const file of jsonFiles) {
+    const filePath = getItemFilePath(file.replace('.json', ''));
+    try {
+      const book = await readJsonFile(filePath);
+      yield book;
+    } catch (error) {
+      console.warn(`Failed to stream book file ${file}:`, error.message);
+    }
+  }
+}
+
+/**
  * Get all books from repository
  * Reads all files from data/items/ directory
  * @returns {Promise<Array>} - Array of all books

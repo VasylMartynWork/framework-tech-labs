@@ -6,10 +6,12 @@
 
 import FastifyMultipart from '@fastify/multipart';
 import FastifyStatic from '@fastify/static';
+import FastifyWebsocket from '@fastify/websocket';
 import FastifySwagger from '@fastify/swagger';
 import FastifySwaggerUI from '@fastify/swagger-ui';
 import FastifyRateLimit from '@fastify/rate-limit';
 import { getHealth, getHealthDetails } from '#controllers/health';
+import { downloadBackupByTimestamp } from '#controllers/backups';
 import {
   getBooks,
   createBook,
@@ -20,7 +22,12 @@ import {
   uploadBookImage,
   getItemDetails,
 } from '#controllers/books';
-import { getItemsPaginated, getSharedReposV1, getSharedReposV2 } from '#controllers/items';
+import {
+  getItemsPaginated,
+  getSharedReposV1,
+  getSharedReposV2,
+  streamItems,
+} from '#controllers/items';
 import { getHealthSchema, getHealthDetailsSchema } from '#schemas/health';
 import {
   getBooksSchema,
@@ -30,6 +37,8 @@ import {
   getItemDetailsSchema,
 } from '#schemas/books';
 import { UPLOADS_DIR } from '#utils/file';
+import * as bookService from '#services/books';
+import { appEvents } from '../events/bus.js';
 
 /**
  * Register all plugins and routes with Fastify
@@ -50,6 +59,9 @@ export async function registerRoutes(fastify, _options) {
     root: UPLOADS_DIR,
     prefix: '/uploads/',
   });
+
+  // Register @fastify/websocket for event notifications
+  await fastify.register(FastifyWebsocket);
 
   // Register @fastify/rate-limit
   await fastify.register(FastifyRateLimit, {
@@ -92,6 +104,39 @@ export async function registerRoutes(fastify, _options) {
  * @param {Object} _options
  */
 async function registerV1Routes(fastify, _options) {
+  const wsClients = new Set();
+
+  const broadcast = (payload) => {
+    const message = JSON.stringify(payload);
+    for (const socket of wsClients) {
+      if (socket.readyState === 1) {
+        socket.send(message);
+      }
+    }
+  };
+
+  const onCreated = (data) => broadcast({ event: 'created', data });
+  const onUpdated = (data) => broadcast({ event: 'updated', data });
+  const onDeleted = ({ id }) => broadcast({ event: 'deleted', id });
+
+  appEvents.on('created', onCreated);
+  appEvents.on('updated', onUpdated);
+  appEvents.on('deleted', onDeleted);
+
+  fastify.addHook('onClose', async () => {
+    appEvents.off('created', onCreated);
+    appEvents.off('updated', onUpdated);
+    appEvents.off('deleted', onDeleted);
+
+    for (const socket of wsClients) {
+      try {
+        socket.close();
+      } catch {
+        // Ignore close errors during shutdown
+      }
+    }
+  });
+
   // Health checks
   fastify.get('/health', { schema: getHealthSchema }, getHealth);
   fastify.get(
@@ -114,8 +159,37 @@ async function registerV1Routes(fastify, _options) {
 
   // Import/Export endpoints
   fastify.get('/items/export', exportBooks);
+  fastify.get('/items/stream', streamItems);
   fastify.post('/items/import', importBooks);
   fastify.post('/items/:id/image', uploadBookImage);
+
+  fastify.get(
+    '/backups/:timestamp',
+    {
+      onRequest: [fastify.validateAdminApiKey],
+    },
+    downloadBackupByTimestamp,
+  );
+
+  fastify.get('/items/ws', { websocket: true }, async (socket, request) => {
+    wsClients.add(socket);
+
+    try {
+      const books = await bookService.getAllBooks();
+      socket.send(
+        JSON.stringify({
+          event: 'snapshot',
+          data: books,
+        }),
+      );
+    } catch (error) {
+      request.log.error(error, 'Failed to send initial websocket snapshot');
+    }
+
+    socket.on('close', () => {
+      wsClients.delete(socket);
+    });
+  });
 
   // GitHub analytics endpoints
   fastify.get('/github/shared-repos', getSharedReposV1);

@@ -22,6 +22,14 @@ export async function getAllBooks(filters = {}) {
 }
 
 /**
+ * Stream books one-by-one from repository
+ * @returns {AsyncGenerator<Object>} - Async iterable of books
+ */
+export function streamBooks() {
+  return bookRepository.streamAll();
+}
+
+/**
  * Get single book by ID
  * @param {number} id - Book ID
  * @returns {Promise<Object|null>} - Book object or null

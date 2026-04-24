@@ -146,6 +146,15 @@ export function getBackupDirPath(timestamp) {
 }
 
 /**
+ * Get gzip backup file path for timestamp
+ * @param {string} timestamp - Backup timestamp
+ * @returns {string} - Path to backups/{timestamp}.gz
+ */
+export function getBackupFilePath(timestamp) {
+  return path.join(DATA_BACKUPS_DIR, `${timestamp}.gz`);
+}
+
+/**
  * Copy file
  * @param {string} srcPath - Source file path
  * @param {string} destPath - Destination file path

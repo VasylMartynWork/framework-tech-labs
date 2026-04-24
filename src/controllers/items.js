@@ -4,8 +4,12 @@
  */
 
 import * as itemService from '#services/items';
+import * as bookService from '#services/books';
 import { buildImageUrl } from '#utils/file';
 import { MESSAGES } from '#constants';
+import { Readable, PassThrough } from 'stream';
+import { pipeline } from 'stream/promises';
+import { NdjsonTransform } from '../transforms/ndjson.transform.js';
 
 /**
  * GET /api/v2/items - Get items with pagination
@@ -147,6 +151,42 @@ export async function getSharedReposV2(request, reply) {
       });
     }
 
+    return reply.code(500).send({
+      error: MESSAGES.INTERNAL_ERROR,
+    });
+  }
+}
+
+/**
+ * GET /api/v1/items/stream - stream records in NDJSON format
+ * Sends each record as soon as it is read and transformed
+ * @param {FastifyRequest} request
+ * @param {FastifyReply} reply
+ * @returns {Promise<void>}
+ */
+export async function streamItems(request, reply) {
+  try {
+    async function* withImageUrls() {
+      for await (const item of bookService.streamBooks()) {
+        yield {
+          ...item,
+          image: buildImageUrl(item.image, request),
+        };
+      }
+    }
+
+    const source = Readable.from(withImageUrls());
+    const output = new PassThrough();
+
+    pipeline(source, new NdjsonTransform(), output).catch((error) => {
+      request.server.log.error(error, 'Error streaming NDJSON items');
+      output.destroy(error);
+    });
+
+    reply.type('application/x-ndjson');
+    return reply.send(output);
+  } catch (error) {
+    request.server.log.error(error, 'Error preparing NDJSON stream');
     return reply.code(500).send({
       error: MESSAGES.INTERNAL_ERROR,
     });
