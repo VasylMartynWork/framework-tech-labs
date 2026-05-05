@@ -17,11 +17,13 @@ import FastifyEnv from '@fastify/env';
 import FastifyCors from '@fastify/cors';
 import FastifyHelmet from '@fastify/helmet';
 import FastifySensible from '@fastify/sensible';
+import MongoPlugin from './db/mongo.js';
 import { envSchema } from '#config';
 import { registerRoutes } from '#routes';
 import { MESSAGES } from '#constants';
 import { isMigrationNeeded } from '#migrations/migrate';
 import { createBackup } from '#utils/backup';
+import { initBooksRepository } from '#repositories/books';
 
 /**
  * Create Fastify instance with pino logger
@@ -59,6 +61,12 @@ async function registerPlugins(fastify) {
       path: '.env',
     },
   });
+
+  // Register MongoDB plugin
+  await fastify.register(MongoPlugin);
+
+  // Initialize repositories with DI
+  initBooksRepository(fastify.db);
 
   // Adjust logger level based on NODE_ENV
   if (fastify.config.NODE_ENV === 'production') {

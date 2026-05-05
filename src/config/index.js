@@ -10,11 +10,13 @@
  * - HOSTNAME: Server hostname (default: localhost)
  * - ADMIN_API_KEY: API key for admin endpoints
  * - CORS_ORIGIN: CORS origin configuration
+ * - MONGO_URL: MongoDB connection string
+ * - MONGO_DB_NAME: MongoDB database name
  */
 
 export const envSchema = {
   type: 'object',
-  required: ['PORT', 'NODE_ENV', 'ADMIN_API_KEY'],
+  required: ['PORT', 'NODE_ENV', 'ADMIN_API_KEY', 'MONGO_URL', 'MONGO_DB_NAME'],
   properties: {
     PORT: {
       type: 'string',
@@ -36,6 +38,14 @@ export const envSchema = {
     CORS_ORIGIN: {
       type: 'string',
       default: '*',
+    },
+    MONGO_URL: {
+      type: 'string',
+      description: 'MongoDB connection string',
+    },
+    MONGO_DB_NAME: {
+      type: 'string',
+      description: 'MongoDB database name',
     },
   },
 };
