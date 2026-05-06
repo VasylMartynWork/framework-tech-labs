@@ -1,148 +1,120 @@
+/* eslint-disable no-restricted-properties */
 /**
- * Data Migration System
- * Handles schema migration with version hashing
+ * Schema Migration System
+ * Applies schema.sql and stores schema hash in migrations table
  */
 
 import crypto from 'crypto';
-import {
-  atomicWrite,
-  readJsonFile,
-  listFiles,
-  getItemFilePath,
-  ensureDir,
-  DATA_ITEMS_DIR,
-  PROJECT_ROOT,
-} from '#utils/file';
-import { ItemModel } from '#models/item.model';
+import fs from 'fs/promises';
+import path from 'path';
+import { fileURLToPath } from 'url';
+import mysql from 'mysql2/promise';
 
-const VERSION_FILE = `${PROJECT_ROOT}/data/version.json`;
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const SCHEMA_PATH = path.resolve(__dirname, '../db/schema.sql');
 
-/**
- * Calculate hash of the current item model
- * Uses MD5 hash of JSON stringified model
- * @returns {string} - MD5 hash of current model
- */
-export function calculateModelHash() {
-  const modelString = JSON.stringify(ItemModel, Object.keys(ItemModel).sort());
-  return crypto.createHash('md5').update(modelString).digest('hex');
+function normalizeSchema(schemaSql) {
+  return schemaSql.replace(/\r\n/g, '\n').trim();
 }
 
-/**
- * Read current model hash from version.json
- * @returns {Promise<Object>} - Version object with hash and timestamp
- */
-export async function readVersionFile() {
-  try {
-    return await readJsonFile(VERSION_FILE);
-  } catch {
-    // Version file doesn't exist yet
-    return { hash: null, timestamp: null };
+export function calculateSchemaHash(schemaSql) {
+  const normalized = normalizeSchema(schemaSql);
+  return crypto.createHash('sha256').update(normalized).digest('hex');
+}
+
+async function readSchemaFile() {
+  return fs.readFile(SCHEMA_PATH, 'utf-8');
+}
+
+function getDbConfig() {
+  const required = ['MYSQL_HOST', 'MYSQL_PORT', 'MYSQL_USER', 'MYSQL_PASSWORD', 'MYSQL_DB'];
+  const missing = required.filter((key) => process.env[key] === undefined);
+
+  if (missing.length > 0) {
+    throw new Error(`Missing required env vars: ${missing.join(', ')}`);
   }
-}
 
-/**
- * Write version file with current hash
- * @param {string} hash - Model hash
- * @returns {Promise<void>}
- */
-export async function writeVersionFile(hash) {
-  const versionData = {
-    hash,
-    timestamp: new Date().toISOString(),
-    modelKeys: Object.keys(ItemModel),
+  return {
+    host: process.env.MYSQL_HOST,
+    port: Number(process.env.MYSQL_PORT),
+    user: process.env.MYSQL_USER,
+    password: process.env.MYSQL_PASSWORD,
+    database: process.env.MYSQL_DB,
   };
-  await atomicWrite(VERSION_FILE, versionData);
 }
 
-/**
- * Migrate all data files to match current model structure
- * Adds missing fields with default values from ItemModel
- * @returns {Promise<Object>} - Migration result with counts
- */
-export async function migrateData() {
+async function createMigrationPool() {
+  const config = getDbConfig();
+  return mysql.createPool({
+    ...config,
+    waitForConnections: true,
+    connectionLimit: 5,
+    queueLimit: 0,
+    multipleStatements: true,
+  });
+}
+
+async function getLatestSchemaHash(db) {
   try {
-    console.log('Starting data migration...');
-
-    await ensureDir(DATA_ITEMS_DIR);
-    const files = await listFiles(DATA_ITEMS_DIR);
-    let migratedCount = 0;
-
-    for (const file of files) {
-      if (file.endsWith('.json')) {
-        const id = file.replace('.json', '');
-        const filePath = getItemFilePath(id);
-
-        try {
-          const item = await readJsonFile(filePath);
-
-          // Merge with ItemModel to add missing fields
-          const migratedItem = {
-            ...ItemModel,
-            ...item,
-            // Ensure ID is preserved
-            id: item.id,
-          };
-
-          // Write migrated item back
-          await atomicWrite(filePath, migratedItem);
-          migratedCount++;
-          console.log(`✓ Migrated item: ${id}`);
-        } catch (error) {
-          console.warn(`✗ Failed to migrate item ${id}:`, error.message);
-        }
-      }
-    }
-
-    // Update version file
-    const currentHash = calculateModelHash();
-    await writeVersionFile(currentHash);
-
-    console.log(`✓ Migration complete: ${migratedCount} items migrated`);
-
-    return {
-      migratedCount,
-      hash: currentHash,
-    };
+    const [rows] = await db.query('SELECT schema_hash FROM migrations ORDER BY id DESC LIMIT 1');
+    return rows.length > 0 ? rows[0].schema_hash : null;
   } catch (error) {
-    console.error('Migration failed:', error.message);
+    if (error.code === 'ER_NO_SUCH_TABLE') {
+      return null;
+    }
     throw error;
   }
 }
 
-/**
- * Check if migration is needed
- * @returns {Promise<boolean>} - True if migration needed, false otherwise
- */
-export async function isMigrationNeeded() {
+async function recordSchemaHash(db, hash) {
+  await db.query('INSERT INTO migrations (schema_hash) VALUES (?)', [hash]);
+}
+
+export async function isMigrationNeeded(db) {
   try {
-    const currentHash = calculateModelHash();
-    const versionData = await readVersionFile();
-    return versionData.hash !== currentHash;
+    if (!db) {
+      throw new Error('Database connection is required for migration check');
+    }
+
+    const schemaSql = await readSchemaFile();
+    const currentHash = calculateSchemaHash(schemaSql);
+    const storedHash = await getLatestSchemaHash(db);
+
+    return storedHash !== currentHash;
   } catch (error) {
     console.error('Error checking migration status:', error.message);
-    return true; // Assume migration needed on error
+    return true;
   }
 }
 
-/**
- * Run migration if this file is executed directly
- * Usage: npm run migrate
- */
-async function runMigrationIfNeeded() {
-  const migrationNeeded = await isMigrationNeeded();
+async function runMigration() {
+  const schemaSql = await readSchemaFile();
+  const currentHash = calculateSchemaHash(schemaSql);
+  const pool = await createMigrationPool();
 
-  if (migrationNeeded) {
-    console.log('Migration needed. Starting...\n');
-    await migrateData();
-  } else {
-    console.log('✓ Data schema is up to date. No migration needed.');
-    console.log(`  Current hash: ${calculateModelHash()}`);
+  try {
+    await pool.query(schemaSql);
+
+    const storedHash = await getLatestSchemaHash(pool);
+    if (storedHash !== currentHash) {
+      if (storedHash) {
+        console.warn('Schema hash changed. Recording new migration hash.');
+      }
+      await recordSchemaHash(pool, currentHash);
+    }
+
+    console.log('✓ Migration complete');
+    console.log(`  Current hash: ${currentHash}`);
+  } catch (error) {
+    console.error('Migration failed:', error.message);
+    throw error;
+  } finally {
+    await pool.end();
   }
 }
 
-// Execute if this file is run directly
 if (import.meta.url === `file://${process.argv[1]}`) {
-  runMigrationIfNeeded().catch((error) => {
+  runMigration().catch((error) => {
     console.error('Migration failed:', error);
     process.exit(1);
   });

@@ -1,194 +1,151 @@
 /**
  * Books Repository
- * Handles all data persistence operations for books
- * Stores each book as a separate JSON file in data/items/{id}.json
- * Uses atomic writes (tmp file + rename) for data consistency
+ * Handles all data persistence operations for books using MySQL
+ * Repository is initialized via dependency injection
  */
 
 import { ItemModel } from '#models/item.model';
-import {
-  atomicWrite,
-  readJsonFile,
-  deleteFile,
-  listFiles,
-  getItemFilePath,
-  ensureDir,
-  DATA_ITEMS_DIR,
-} from '#utils/file';
 
-/**
- * Stream all books from repository one by one
- * Useful for endpoints that should avoid loading all records into memory
- * @returns {AsyncGenerator<Object>} - Async iterable of books sorted by ID
- */
-export async function* streamAll() {
-  await ensureDir(DATA_ITEMS_DIR);
-  const files = await listFiles(DATA_ITEMS_DIR);
+let repository = null;
 
-  const jsonFiles = files
-    .filter((file) => file.endsWith('.json'))
-    .sort((a, b) => {
-      const left = parseInt(a.replace('.json', ''), 10);
-      const right = parseInt(b.replace('.json', ''), 10);
-      return left - right;
-    });
+export function createBookRepository(db) {
+  if (!db) {
+    throw new Error('Database connection is required');
+  }
 
-  for (const file of jsonFiles) {
-    const filePath = getItemFilePath(file.replace('.json', ''));
-    try {
-      const book = await readJsonFile(filePath);
-      yield book;
-    } catch (error) {
-      console.warn(`Failed to stream book file ${file}:`, error.message);
+  const mapRow = (row) => ({
+    id: row.id,
+    title: row.title,
+    author: row.author,
+    year: row.year,
+    genreId: row.genre_id,
+    image: row.image,
+  });
+
+  async function* streamAll() {
+    const [rows] = await db.query(
+      'SELECT id, title, author, year, genre_id, image FROM books ORDER BY id',
+    );
+
+    for (const row of rows) {
+      yield mapRow(row);
     }
   }
-}
 
-/**
- * Get all books from repository
- * Reads all files from data/items/ directory
- * @returns {Promise<Array>} - Array of all books
- * @throws {Error} - Directory read error
- */
-export async function findAll() {
-  try {
-    await ensureDir(DATA_ITEMS_DIR);
-    const files = await listFiles(DATA_ITEMS_DIR);
-
-    const books = [];
-    for (const file of files) {
-      if (file.endsWith('.json')) {
-        const filePath = getItemFilePath(file.replace('.json', ''));
-        try {
-          const book = await readJsonFile(filePath);
-          books.push(book);
-        } catch (error) {
-          // Skip corrupted files, log warning
-          console.warn(`Failed to read book file ${file}:`, error.message);
-        }
-      }
-    }
-
-    // Sort by ID for consistent ordering
-    return books.sort((a, b) => a.id - b.id);
-  } catch (error) {
-    console.error('Error reading all books:', error.message);
-    throw error;
+  async function findAll() {
+    const [rows] = await db.query(
+      'SELECT id, title, author, year, genre_id, image FROM books ORDER BY id',
+    );
+    return rows.map(mapRow);
   }
-}
 
-/**
- * Get book by ID from repository
- * Reads specific file from data/items/{id}.json
- * @param {number} id - Book ID
- * @returns {Promise<Object|null>} - Book object or null if not found
- * @throws {Error} - File read error (except ENOENT)
- */
-export async function findById(id) {
-  const filePath = getItemFilePath(id);
-  try {
-    return await readJsonFile(filePath);
-  } catch (error) {
-    if (error.message.includes('not found')) {
-      return null;
-    }
-    throw error;
+  async function findById(id) {
+    const [rows] = await db.query(
+      'SELECT id, title, author, year, genre_id, image FROM books WHERE id = ? LIMIT 1',
+      [id],
+    );
+    return rows.length > 0 ? mapRow(rows[0]) : null;
   }
-}
 
-/**
- * Get books by author name (case-insensitive partial match)
- * @param {string} author - Author name to search for
- * @returns {Promise<Array>} - Filtered books array
- */
-export async function findByAuthor(author) {
-  const books = await findAll();
-  return books.filter((book) => book.author.toLowerCase().includes(author.toLowerCase()));
-}
+  async function findByAuthor(author) {
+    const [rows] = await db.query(
+      'SELECT id, title, author, year, genre_id, image FROM books WHERE LOWER(author) LIKE ? ORDER BY id',
+      [`%${author.toLowerCase()}%`],
+    );
+    return rows.map(mapRow);
+  }
 
-/**
- * Create new book in repository
- * Generates ID automatically, creates file at data/items/{id}.json
- * Uses atomic write (tmp file + rename) for data consistency
- * @param {Object} bookData - Book data
- * @returns {Promise<Object>} - Created book with generated ID
- * @throws {Error} - File write error, ID generation error
- */
-export async function create(bookData) {
-  try {
-    await ensureDir(DATA_ITEMS_DIR);
+  async function create(bookData) {
+    const year = bookData.year !== undefined ? bookData.year : ItemModel.year;
+    const genreId = bookData.genreId !== undefined ? bookData.genreId : ItemModel.genreId;
+    const image = bookData.image !== undefined ? bookData.image : ItemModel.image;
 
-    // Generate new ID: find max existing ID and increment
-    const allBooks = await findAll();
-    const maxId = allBooks.length > 0 ? Math.max(...allBooks.map((b) => b.id)) : 0;
-    const newId = maxId + 1;
+    const [result] = await db.query(
+      'INSERT INTO books (title, author, year, genre_id, image) VALUES (?, ?, ?, ?, ?)',
+      [bookData.title, bookData.author, year, genreId, image],
+    );
 
-    // Create book object with model defaults
-    const newBook = {
-      ...ItemModel,
-      id: newId,
+    return {
+      id: result.insertId,
       title: bookData.title,
       author: bookData.author,
-      year: bookData.year !== undefined ? bookData.year : ItemModel.year,
-      genre: bookData.genre !== undefined ? bookData.genre : ItemModel.genre,
-      image: bookData.image !== undefined ? bookData.image : ItemModel.image,
+      year,
+      genreId,
+      image,
     };
-
-    // Write to file atomically
-    const filePath = getItemFilePath(newId);
-    await atomicWrite(filePath, newBook);
-
-    return { ...newBook };
-  } catch (error) {
-    console.error('Error creating book:', error.message);
-    throw error;
   }
-}
 
-/**
- * Update book by ID in repository
- * Reads file, applies updates, writes back atomically
- * @param {number} id - Book ID
- * @param {Object} updates - Fields to update
- * @returns {Promise<Object|null>} - Updated book or null if not found
- * @throws {Error} - File read/write error
- */
-export async function update(id, updates) {
-  try {
-    const book = await findById(id);
-    if (!book) return null;
+  async function update(id, updates) {
+    const existing = await findById(id);
+    if (!existing) return null;
 
-    // Prevent changing ID
     const safeUpdates = { ...updates };
     delete safeUpdates.id;
 
-    // Merge updates into existing book
-    const updatedBook = { ...book, ...safeUpdates };
+    const updated = { ...existing, ...safeUpdates };
 
-    // Write to file atomically
-    const filePath = getItemFilePath(id);
-    await atomicWrite(filePath, updatedBook);
+    await db.query(
+      'UPDATE books SET title = ?, author = ?, year = ?, genre_id = ?, image = ? WHERE id = ?',
+      [updated.title, updated.author, updated.year, updated.genreId, updated.image, id],
+    );
 
-    return { ...updatedBook };
-  } catch (error) {
-    console.error(`Error updating book ${id}:`, error.message);
-    throw error;
+    return updated;
+  }
+
+  async function remove(id) {
+    const [result] = await db.query('DELETE FROM books WHERE id = ?', [id]);
+    return result.affectedRows > 0;
+  }
+
+  return {
+    streamAll,
+    findAll,
+    findById,
+    findByAuthor,
+    create,
+    update,
+    remove,
+  };
+}
+
+export function initBookRepository(db) {
+  repository = createBookRepository(db);
+  return repository;
+}
+
+function getRepository() {
+  if (!repository) {
+    throw new Error('Book repository is not initialized. Call initBookRepository() first.');
+  }
+  return repository;
+}
+
+export async function* streamAll() {
+  for await (const book of getRepository().streamAll()) {
+    yield book;
   }
 }
 
-/**
- * Delete book by ID from repository
- * Removes file at data/items/{id}.json
- * @param {number} id - Book ID
- * @returns {Promise<boolean>} - True if deleted, false if not found
- * @throws {Error} - File delete error
- */
+export async function findAll() {
+  return getRepository().findAll();
+}
+
+export async function findById(id) {
+  return getRepository().findById(id);
+}
+
+export async function findByAuthor(author) {
+  return getRepository().findByAuthor(author);
+}
+
+export async function create(bookData) {
+  return getRepository().create(bookData);
+}
+
+export async function update(id, updates) {
+  return getRepository().update(id, updates);
+}
+
 export async function remove(id) {
-  try {
-    const filePath = getItemFilePath(id);
-    return await deleteFile(filePath);
-  } catch (error) {
-    console.error(`Error deleting book ${id}:`, error.message);
-    throw error;
-  }
+  return getRepository().remove(id);
 }

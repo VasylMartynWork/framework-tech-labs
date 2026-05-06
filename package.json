@@ -13,8 +13,9 @@
     "format:check": "prettier --check \"src/**/*.js\"",
     "check": "npm run lint && npm run format:check",
     "predev": "npm run check",
-    "seed": "node src/scripts/seed.js",
-    "migrate": "node src/migrations/migrate.js",
+    "seed": "node --env-file=.env src/scripts/seed.js",
+    "seed:force": "node --env-file=.env src/scripts/seed.js --force",
+    "migrate": "node --env-file=.env src/migrations/migrate.js",
     "external": "json-server db.json --port 3001"
   },
   "imports": {
@@ -58,6 +59,8 @@
     "csv-parse": "^6.2.1",
     "csv-stringify": "^6.7.0",
     "fastify": "^5.8.4",
+    "fastify-plugin": "^5.0.1",
+    "mysql2": "^3.11.0",
     "pino": "^10.3.1"
   }
 }

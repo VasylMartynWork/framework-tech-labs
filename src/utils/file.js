@@ -9,7 +9,6 @@ import { fileURLToPath } from 'url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PROJECT_ROOT = path.resolve(__dirname, '../../');
-const DATA_ITEMS_DIR = path.join(PROJECT_ROOT, 'data/items');
 const DATA_BACKUPS_DIR = path.join(PROJECT_ROOT, 'data/backups');
 const UPLOADS_DIR = path.join(PROJECT_ROOT, 'uploads');
 
@@ -80,40 +79,6 @@ export async function readJsonFile(filePath) {
 }
 
 /**
- * Delete file if it exists
- * @param {string} filePath - File to delete
- * @returns {Promise<boolean>} - True if deleted, false if did not exist
- */
-export async function deleteFile(filePath) {
-  try {
-    await fs.unlink(filePath);
-    return true;
-  } catch (error) {
-    if (error.code === 'ENOENT') {
-      return false;
-    }
-    throw error;
-  }
-}
-
-/**
- * List all files in directory
- * @param {string} dirPath - Directory path
- * @returns {Promise<Array>} - Array of file names
- */
-export async function listFiles(dirPath) {
-  try {
-    const files = await fs.readdir(dirPath);
-    return files.filter((f) => !f.endsWith('.tmp'));
-  } catch (error) {
-    if (error.code === 'ENOENT') {
-      return [];
-    }
-    throw error;
-  }
-}
-
-/**
  * Build full URL for image
  * @param {string} imagePath - Relative image path (e.g., "/1/image.jpg")
  * @param {FastifyRequest} request - Fastify request object
@@ -125,15 +90,6 @@ export function buildImageUrl(imagePath, request) {
   const host = request.hostname || request.host || 'localhost';
   const port = request.getEnvs().PORT || 3000;
   return `${protocol}://${host}:${port}/uploads${imagePath}`;
-}
-
-/**
- * Get item file path by ID
- * @param {string|number} id - Item ID
- * @returns {string} - Path to items/{id}.json file
- */
-export function getItemFilePath(id) {
-  return path.join(DATA_ITEMS_DIR, `${id}.json`);
 }
 
 /**
@@ -235,4 +191,4 @@ export async function getFileStats(filePath) {
   return fs.stat(filePath);
 }
 
-export { DATA_ITEMS_DIR, DATA_BACKUPS_DIR, UPLOADS_DIR, PROJECT_ROOT };
+export { DATA_BACKUPS_DIR, UPLOADS_DIR, PROJECT_ROOT };

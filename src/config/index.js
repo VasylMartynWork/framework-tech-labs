@@ -10,11 +10,25 @@
  * - HOSTNAME: Server hostname (default: localhost)
  * - ADMIN_API_KEY: API key for admin endpoints
  * - CORS_ORIGIN: CORS origin configuration
+ * - MYSQL_HOST: MySQL host
+ * - MYSQL_PORT: MySQL port
+ * - MYSQL_USER: MySQL user
+ * - MYSQL_PASSWORD: MySQL password
+ * - MYSQL_DB: MySQL database name
  */
 
 export const envSchema = {
   type: 'object',
-  required: ['PORT', 'NODE_ENV', 'ADMIN_API_KEY'],
+  required: [
+    'PORT',
+    'NODE_ENV',
+    'ADMIN_API_KEY',
+    'MYSQL_HOST',
+    'MYSQL_PORT',
+    'MYSQL_USER',
+    'MYSQL_PASSWORD',
+    'MYSQL_DB',
+  ],
   properties: {
     PORT: {
       type: 'string',
@@ -36,6 +50,23 @@ export const envSchema = {
     CORS_ORIGIN: {
       type: 'string',
       default: '*',
+    },
+    MYSQL_HOST: {
+      type: 'string',
+      default: 'localhost',
+    },
+    MYSQL_PORT: {
+      type: 'string',
+      default: '3306',
+    },
+    MYSQL_USER: {
+      type: 'string',
+    },
+    MYSQL_PASSWORD: {
+      type: 'string',
+    },
+    MYSQL_DB: {
+      type: 'string',
     },
   },
 };

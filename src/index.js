@@ -22,6 +22,8 @@ import { registerRoutes } from '#routes';
 import { MESSAGES } from '#constants';
 import { isMigrationNeeded } from '#migrations/migrate';
 import { createBackup } from '#utils/backup';
+import { initBookRepository } from '#repositories/books';
+import mysqlPlugin from './db/mysql.js';
 
 /**
  * Create Fastify instance with pino logger
@@ -59,6 +61,9 @@ async function registerPlugins(fastify) {
       path: '.env',
     },
   });
+
+  // Register MySQL plugin (requires env config)
+  await fastify.register(mysqlPlugin);
 
   // Adjust logger level based on NODE_ENV
   if (fastify.config.NODE_ENV === 'production') {
@@ -262,15 +267,18 @@ async function start() {
     // Register plugins (must be done before routing)
     await registerPlugins(fastify);
 
+    // Initialize repositories with DB connection
+    initBookRepository(fastify.db);
+
     // Check if data migration is needed
-    const migrationNeeded = await isMigrationNeeded();
+    const migrationNeeded = await isMigrationNeeded(fastify.db);
     if (migrationNeeded) {
-      fastify.log.warn('Data schema changed. Run "npm run migrate" to update existing files.');
+      fastify.log.warn('Database schema changed. Run "npm run migrate" to update schema hash.');
     }
 
     // Create backup on startup
     try {
-      await createBackup();
+      await createBackup(fastify.db);
     } catch (error) {
       fastify.log.error(error, 'Backup creation failed - continuing anyway');
     }

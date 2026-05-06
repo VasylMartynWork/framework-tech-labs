@@ -4,35 +4,33 @@
  */
 
 import fs from 'fs/promises';
-import { createReadStream, createWriteStream } from 'fs';
+import { createWriteStream } from 'fs';
 import { createGzip } from 'zlib';
 import { Readable } from 'stream';
 import { pipeline } from 'stream/promises';
 import path from 'path';
-import {
-  getBackupFilePath,
-  DATA_BACKUPS_DIR,
-  DATA_ITEMS_DIR,
-  ensureDir,
-  listFiles,
-} from './file.js';
+import { getBackupFilePath, DATA_BACKUPS_DIR, ensureDir } from './file.js';
 
 const MAX_BACKUPS = 5;
 
 /**
- * Create a backup of all data files
- * Concatenates data/items/*.json into a single gzip archive
+ * Create a backup of all books data
+ * Writes each row as JSON Lines into a single gzip archive
  * Keeps only the last MAX_BACKUPS backups, deletes older ones
  * @returns {Promise<string>} - Timestamp of the backup created
  */
-export async function createBackup() {
+export async function createBackup(db) {
   try {
+    if (!db) {
+      throw new Error('Database connection is required for backups');
+    }
+
     const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
     const backupFilePath = getBackupFilePath(timestamp);
 
     await ensureDir(DATA_BACKUPS_DIR);
 
-    const source = Readable.from(streamItemFiles());
+    const source = Readable.from(streamBooks(db));
     const gzip = createGzip();
     const destination = createWriteStream(backupFilePath);
 
@@ -50,27 +48,25 @@ export async function createBackup() {
 }
 
 /**
- * Stream content of all json files from data/items/ one by one
+ * Stream content of all books rows one by one
  * @returns {AsyncGenerator<Buffer|string>}
  */
-async function* streamItemFiles() {
-  await ensureDir(DATA_ITEMS_DIR);
-  const files = await listFiles(DATA_ITEMS_DIR);
+async function* streamBooks(db) {
+  const [rows] = await db.query(
+    'SELECT id, title, author, year, genre_id, image FROM books ORDER BY id',
+  );
 
-  const jsonFiles = files
-    .filter((file) => file.endsWith('.json'))
-    .sort((a, b) => {
-      const left = parseInt(a.replace('.json', ''), 10);
-      const right = parseInt(b.replace('.json', ''), 10);
-      return left - right;
-    });
+  for (const row of rows) {
+    const book = {
+      id: row.id,
+      title: row.title,
+      author: row.author,
+      year: row.year,
+      genreId: row.genre_id,
+      image: row.image,
+    };
 
-  for (const file of jsonFiles) {
-    const input = createReadStream(path.join(DATA_ITEMS_DIR, file));
-    for await (const chunk of input) {
-      yield chunk;
-    }
-    yield '\n';
+    yield `${JSON.stringify(book)}\n`;
   }
 }
 
