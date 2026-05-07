@@ -1,6 +1,6 @@
 /**
- * MySQL plugin for Fastify
- * Provides a pooled connection via fastify.db
+ * MySQL pool plugin for Fastify
+ * Provides a pooled connection via fastify.mysql
  */
 
 import fp from 'fastify-plugin';
@@ -28,7 +28,7 @@ async function mysqlPlugin(fastify) {
     process.exit(1);
   }
 
-  fastify.decorate('db', pool);
+  fastify.decorate('mysql', pool);
 
   fastify.addHook('onClose', async () => {
     try {

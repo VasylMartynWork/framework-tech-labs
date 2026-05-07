@@ -20,10 +20,10 @@ import FastifySensible from '@fastify/sensible';
 import { envSchema } from '#config';
 import { registerRoutes } from '#routes';
 import { MESSAGES } from '#constants';
-import { isMigrationNeeded } from '#migrations/migrate';
 import { createBackup } from '#utils/backup';
 import { initBookRepository } from '#repositories/books';
 import mysqlPlugin from './db/mysql.js';
+import drizzlePlugin from './db/drizzle.js';
 
 /**
  * Create Fastify instance with pino logger
@@ -62,8 +62,11 @@ async function registerPlugins(fastify) {
     },
   });
 
-  // Register MySQL plugin (requires env config)
+  // Register MySQL pool plugin (requires env config)
   await fastify.register(mysqlPlugin);
+
+  // Register Drizzle on top of the existing MySQL pool
+  await fastify.register(drizzlePlugin);
 
   // Adjust logger level based on NODE_ENV
   if (fastify.config.NODE_ENV === 'production') {
@@ -269,12 +272,6 @@ async function start() {
 
     // Initialize repositories with DB connection
     initBookRepository(fastify.db);
-
-    // Check if data migration is needed
-    const migrationNeeded = await isMigrationNeeded(fastify.db);
-    if (migrationNeeded) {
-      fastify.log.warn('Database schema changed. Run "npm run migrate" to update schema hash.');
-    }
 
     // Create backup on startup
     try {

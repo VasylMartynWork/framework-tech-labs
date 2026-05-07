@@ -6,7 +6,10 @@
  */
 
 import mysql from 'mysql2/promise';
-import { ItemModel } from '#models/item.model';
+import { drizzle } from 'drizzle-orm/mysql2';
+import { sql } from 'drizzle-orm';
+import { createNewItem } from '#models/item.model';
+import { books } from '../db/schema.js';
 
 const INITIAL_BOOKS = [
   { title: 'Kobzar', author: 'Shevchenko', year: 1840 },
@@ -46,8 +49,8 @@ async function createPool() {
 }
 
 async function isBooksTableEmpty(db) {
-  const [rows] = await db.query('SELECT COUNT(*) AS count FROM books');
-  return rows[0].count === 0;
+  const rows = await db.select({ count: sql`count(*)` }).from(books);
+  return Number(rows[0]?.count ?? 0) === 0;
 }
 
 async function seed() {
@@ -56,40 +59,40 @@ async function seed() {
 
   try {
     pool = await createPool();
+    const db = drizzle(pool, { schema: { books }, mode: 'default' });
     console.log('Starting data seed...');
 
     if (!force) {
-      const isEmpty = await isBooksTableEmpty(pool);
+      const isEmpty = await isBooksTableEmpty(db);
       if (!isEmpty) {
         console.log('Database is not empty. Skipping seed. Use seed:force to reset.');
         return;
       }
     } else {
-      await pool.query('TRUNCATE TABLE books');
+      await db.execute(sql.raw('TRUNCATE TABLE books'));
       console.log('✓ Cleared books table (force mode)');
     }
 
     for (const bookData of INITIAL_BOOKS) {
-      const book = {
-        ...ItemModel,
-        ...bookData,
-      };
+      const book = createNewItem(bookData);
 
-      const [result] = await pool.query(
-        'INSERT INTO books (title, author, year, genre_id, image) VALUES (?, ?, ?, ?, ?)',
-        [book.title, book.author, book.year, book.genreId, book.image],
-      );
+      const [insertedRow] = await db
+        .insert(books)
+        .values({
+          title: book.title,
+          author: book.author,
+          year: book.year,
+          genreId: book.genreId,
+          image: book.image,
+        })
+        .$returningId();
 
-      console.log(`✓ Seeded book: ${book.title} (ID: ${result.insertId})`);
+      console.log(`✓ Seeded book: ${book.title} (ID: ${insertedRow.id})`);
     }
 
     console.log(`\n✓ Successfully seeded ${INITIAL_BOOKS.length} books`);
   } catch (error) {
-    if (error.code === 'ER_NO_SUCH_TABLE') {
-      console.error('✗ Books table not found. Run "npm run migrate" first.');
-    } else {
-      console.error('✗ Seeding failed:', error.message);
-    }
+    console.error('✗ Seeding failed:', error.message);
     process.exit(1);
   } finally {
     if (pool) {

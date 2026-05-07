@@ -9,6 +9,7 @@ import { createGzip } from 'zlib';
 import { Readable } from 'stream';
 import { pipeline } from 'stream/promises';
 import path from 'path';
+import { books } from '../db/schema.js';
 import { getBackupFilePath, DATA_BACKUPS_DIR, ensureDir } from './file.js';
 
 const MAX_BACKUPS = 5;
@@ -52,21 +53,10 @@ export async function createBackup(db) {
  * @returns {AsyncGenerator<Buffer|string>}
  */
 async function* streamBooks(db) {
-  const [rows] = await db.query(
-    'SELECT id, title, author, year, genre_id, image FROM books ORDER BY id',
-  );
+  const rows = await db.select().from(books).orderBy(books.id);
 
   for (const row of rows) {
-    const book = {
-      id: row.id,
-      title: row.title,
-      author: row.author,
-      year: row.year,
-      genreId: row.genre_id,
-      image: row.image,
-    };
-
-    yield `${JSON.stringify(book)}\n`;
+    yield `${JSON.stringify(row)}\n`;
   }
 }
 

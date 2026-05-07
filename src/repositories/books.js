@@ -1,10 +1,12 @@
 /**
  * Books Repository
- * Handles all data persistence operations for books using MySQL
+ * Handles all data persistence operations for books using Drizzle
  * Repository is initialized via dependency injection
  */
 
+import { eq, sql } from 'drizzle-orm';
 import { ItemModel } from '#models/item.model';
+import { books } from '../db/schema.js';
 
 let repository = null;
 
@@ -13,46 +15,30 @@ export function createBookRepository(db) {
     throw new Error('Database connection is required');
   }
 
-  const mapRow = (row) => ({
-    id: row.id,
-    title: row.title,
-    author: row.author,
-    year: row.year,
-    genreId: row.genre_id,
-    image: row.image,
-  });
-
   async function* streamAll() {
-    const [rows] = await db.query(
-      'SELECT id, title, author, year, genre_id, image FROM books ORDER BY id',
-    );
+    const rows = await findAll();
 
     for (const row of rows) {
-      yield mapRow(row);
+      yield row;
     }
   }
 
   async function findAll() {
-    const [rows] = await db.query(
-      'SELECT id, title, author, year, genre_id, image FROM books ORDER BY id',
-    );
-    return rows.map(mapRow);
+    return db.select().from(books).orderBy(books.id);
   }
 
   async function findById(id) {
-    const [rows] = await db.query(
-      'SELECT id, title, author, year, genre_id, image FROM books WHERE id = ? LIMIT 1',
-      [id],
-    );
-    return rows.length > 0 ? mapRow(rows[0]) : null;
+    const rows = await db.select().from(books).where(eq(books.id, id)).limit(1);
+    return rows.length > 0 ? rows[0] : null;
   }
 
   async function findByAuthor(author) {
-    const [rows] = await db.query(
-      'SELECT id, title, author, year, genre_id, image FROM books WHERE LOWER(author) LIKE ? ORDER BY id',
-      [`%${author.toLowerCase()}%`],
-    );
-    return rows.map(mapRow);
+    const pattern = `%${author.toLowerCase()}%`;
+    return db
+      .select()
+      .from(books)
+      .where(sql`LOWER(${books.author}) LIKE ${pattern}`)
+      .orderBy(books.id);
   }
 
   async function create(bookData) {
@@ -60,13 +46,19 @@ export function createBookRepository(db) {
     const genreId = bookData.genreId !== undefined ? bookData.genreId : ItemModel.genreId;
     const image = bookData.image !== undefined ? bookData.image : ItemModel.image;
 
-    const [result] = await db.query(
-      'INSERT INTO books (title, author, year, genre_id, image) VALUES (?, ?, ?, ?, ?)',
-      [bookData.title, bookData.author, year, genreId, image],
-    );
+    const [insertedRow] = await db
+      .insert(books)
+      .values({
+        title: bookData.title,
+        author: bookData.author,
+        year,
+        genreId,
+        image,
+      })
+      .$returningId();
 
     return {
-      id: result.insertId,
+      id: insertedRow.id,
       title: bookData.title,
       author: bookData.author,
       year,
@@ -83,18 +75,20 @@ export function createBookRepository(db) {
     delete safeUpdates.id;
 
     const updated = { ...existing, ...safeUpdates };
+    const updateValues = { ...updated };
+    delete updateValues.id;
 
-    await db.query(
-      'UPDATE books SET title = ?, author = ?, year = ?, genre_id = ?, image = ? WHERE id = ?',
-      [updated.title, updated.author, updated.year, updated.genreId, updated.image, id],
-    );
+    await db.update(books).set(updateValues).where(eq(books.id, id));
 
     return updated;
   }
 
   async function remove(id) {
-    const [result] = await db.query('DELETE FROM books WHERE id = ?', [id]);
-    return result.affectedRows > 0;
+    const existing = await findById(id);
+    if (!existing) return false;
+
+    await db.delete(books).where(eq(books.id, id));
+    return true;
   }
 
   return {
