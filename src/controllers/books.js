@@ -62,6 +62,7 @@ export async function createBook(request, reply) {
     const newBook = await bookService.createBook(request.body);
 
     appEvents.emit('created', newBook);
+    await itemService.invalidateItemsCache();
 
     return reply.code(201).send({
       message: MESSAGES.BOOK_ADDED,
@@ -97,6 +98,7 @@ export async function patchBook(request, reply) {
     }
 
     appEvents.emit('updated', updatedBook);
+    await itemService.invalidateItemsCache();
 
     return reply.send({
       message: MESSAGES.BOOK_UPDATED,
@@ -131,6 +133,7 @@ export async function deleteBookById(request, reply) {
     }
 
     appEvents.emit('deleted', { id });
+    await itemService.invalidateItemsCache();
 
     return reply.send({
       message: MESSAGES.BOOK_REMOVED,
@@ -267,6 +270,8 @@ export async function importBooks(request, reply) {
       }
     }
 
+    await itemService.invalidateItemsCache();
+
     return reply.code(201).send({
       message: 'Import completed',
       imported: importedIds.length,
@@ -336,6 +341,8 @@ export async function uploadBookImage(request, reply) {
     const updatedBook = await bookService.updateBook(id, {
       image: imagePath,
     });
+
+    await itemService.invalidateItemsCache();
 
     return reply.code(200).send({
       message: 'Image uploaded successfully',

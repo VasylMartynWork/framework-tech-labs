@@ -15,6 +15,8 @@
  * - MYSQL_USER: MySQL user
  * - MYSQL_PASSWORD: MySQL password
  * - MYSQL_DB: MySQL database name
+ * - REDIS_HOST: Redis host
+ * - REDIS_PORT: Redis port
  */
 
 export const envSchema = {
@@ -28,6 +30,8 @@ export const envSchema = {
     'MYSQL_USER',
     'MYSQL_PASSWORD',
     'MYSQL_DB',
+    'REDIS_HOST',
+    'REDIS_PORT',
   ],
   properties: {
     PORT: {
@@ -67,6 +71,14 @@ export const envSchema = {
     },
     MYSQL_DB: {
       type: 'string',
+    },
+    REDIS_HOST: {
+      type: 'string',
+      default: 'localhost',
+    },
+    REDIS_PORT: {
+      type: 'string',
+      default: '6379',
     },
   },
 };

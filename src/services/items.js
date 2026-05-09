@@ -4,10 +4,165 @@
  */
 
 import * as bookRepository from '#repositories/books';
+import { REDIS_KEYS, REDIS_TTLS, getItemsV2CacheKey } from '#constants';
 import { fetchWithRetryAndCache } from '#utils/fetch';
 
 const EXTERNAL_SERVICE_URL = 'http://localhost:3001/genres';
 const GITHUB_API_URL = 'https://api.github.com';
+
+let itemsService = null;
+
+function createItemsService({ redis }) {
+  async function getItemsWithPagination(page = 1, limit = 10) {
+    try {
+      const cacheKey = getItemsV2CacheKey(page, limit);
+      const cachedResult = await getJsonCache(redis, cacheKey);
+
+      if (cachedResult) {
+        return cachedResult;
+      }
+
+      const allItems = await bookRepository.findAll();
+
+      const total = allItems.length;
+      const totalPages = Math.ceil(total / limit);
+      const start = (page - 1) * limit;
+      const end = start + limit;
+
+      const items = allItems.slice(start, end);
+
+      const enrichedItems = await Promise.all(items.map((item) => enrichItemWithGenre(item)));
+
+      const result = {
+        items: enrichedItems,
+        page,
+        limit,
+        total,
+        totalPages,
+      };
+
+      await setJsonCache(redis, cacheKey, result, REDIS_TTLS.ITEMS_V2_SECONDS);
+
+      return result;
+    } catch (error) {
+      console.error('Error fetching paginated items:', error.message);
+      throw error;
+    }
+  }
+
+  async function getItemWithReferences(itemId, item) {
+    try {
+      const enriched = await enrichItemWithGenre(item);
+      return enriched;
+    } catch (error) {
+      console.error('Error fetching item references:', error.message);
+      throw error;
+    }
+  }
+
+  async function invalidateItemsCache() {
+    try {
+      if (!redis) {
+        return;
+      }
+
+      const keys = await collectKeys(redis, REDIS_KEYS.ITEMS_V2_PATTERN);
+
+      if (keys.length > 0) {
+        await redis.del(...keys);
+      }
+    } catch (error) {
+      console.warn('Failed to invalidate items cache:', error.message);
+    }
+  }
+
+  async function enrichItemWithGenre(item) {
+    try {
+      const response = await fetchWithRetryAndCache(EXTERNAL_SERVICE_URL, {}, redis);
+
+      const genresList = Array.isArray(response) ? response : response.genres || [];
+
+      if (!Array.isArray(genresList)) {
+        console.warn('Invalid genre data format, returning item without genre');
+        return {
+          ...item,
+          genre: null,
+        };
+      }
+
+      const matchedGenre = genresList.find((g) => parseInt(g.id) === item.genreId);
+
+      return {
+        ...item,
+        genre: matchedGenre ? matchedGenre.name : null,
+      };
+    } catch (error) {
+      console.error('Error enriching item with genre:', error.message);
+      return {
+        ...item,
+        genre: null,
+      };
+    }
+  }
+
+  async function getJsonCache(client, cacheKey) {
+    try {
+      if (!client) {
+        return null;
+      }
+
+      const cached = await client.get(cacheKey);
+      return cached ? JSON.parse(cached) : null;
+    } catch (error) {
+      console.warn(`Failed to read items cache ${cacheKey}:`, error.message);
+      return null;
+    }
+  }
+
+  async function setJsonCache(client, cacheKey, value, ttlSeconds) {
+    try {
+      if (!client) {
+        return;
+      }
+
+      await client.set(cacheKey, JSON.stringify(value), 'EX', ttlSeconds);
+    } catch (error) {
+      console.warn(`Failed to store items cache ${cacheKey}:`, error.message);
+    }
+  }
+
+  async function collectKeys(client, pattern) {
+    const collectedKeys = [];
+    let cursor = '0';
+
+    do {
+      const [nextCursor, batchKeys] = await client.scan(cursor, 'MATCH', pattern, 'COUNT', 100);
+      cursor = nextCursor;
+      collectedKeys.push(...batchKeys);
+    } while (cursor !== '0');
+
+    return collectedKeys;
+  }
+
+  return {
+    getItemsWithPagination,
+    getItemWithReferences,
+    invalidateItemsCache,
+  };
+}
+
+export function initItemsService(dependencies) {
+  itemsService = createItemsService(dependencies);
+  return itemsService;
+}
+
+function getItemsService() {
+  if (!itemsService) {
+    throw new Error('Items service is not initialized. Call initItemsService() first.');
+  }
+
+  return itemsService;
+}
 
 /**
  * Get items with pagination, enriched with genre names from external service
@@ -16,30 +171,7 @@ const GITHUB_API_URL = 'https://api.github.com';
  * @returns {Promise<Object>} - Paginated result with metadata and enriched items
  */
 export async function getItemsWithPagination(page = 1, limit = 10) {
-  try {
-    const allItems = await bookRepository.findAll();
-
-    const total = allItems.length;
-    const totalPages = Math.ceil(total / limit);
-    const start = (page - 1) * limit;
-    const end = start + limit;
-
-    const items = allItems.slice(start, end);
-
-    // Enrich items with genre names from external service
-    const enrichedItems = await Promise.all(items.map((item) => enrichItemWithGenre(item)));
-
-    return {
-      items: enrichedItems,
-      page,
-      limit,
-      total,
-      totalPages,
-    };
-  } catch (error) {
-    console.error('Error fetching paginated items:', error.message);
-    throw error;
-  }
+  return getItemsService().getItemsWithPagination(page, limit);
 }
 
 /**
@@ -50,52 +182,10 @@ export async function getItemsWithPagination(page = 1, limit = 10) {
  * @returns {Promise<Object>} - Item enriched with genre name
  */
 export async function getItemWithReferences(itemId, item) {
-  try {
-    const enriched = await enrichItemWithGenre(item);
-    return enriched;
-  } catch (error) {
-    console.error('Error fetching item references:', error.message);
-    throw error;
-  }
+  return getItemsService().getItemWithReferences(itemId, item);
 }
-
-/**
- * Enrich a single item with genre name from external service
- * Fetches genres, finds matching genreId, and adds genre name to item
- * @param {Object} item - Item object with genreId
- * @returns {Promise<Object>} - Item with genre field populated
- */
-async function enrichItemWithGenre(item) {
-  try {
-    // Fetch genre reference data from external service
-    const response = await fetchWithRetryAndCache(EXTERNAL_SERVICE_URL);
-
-    // Handle both direct array and wrapped response
-    const genresList = Array.isArray(response) ? response : response.genres || [];
-
-    if (!Array.isArray(genresList)) {
-      console.warn('Invalid genre data format, returning item without genre');
-      return {
-        ...item,
-        genre: null,
-      };
-    }
-
-    // Find genre matching the item's genreId
-    const matchedGenre = genresList.find((g) => parseInt(g.id) === item.genreId);
-
-    return {
-      ...item,
-      genre: matchedGenre ? matchedGenre.name : null,
-    };
-  } catch (error) {
-    console.error('Error enriching item with genre:', error.message);
-    // Return item with null genre if enrichment fails
-    return {
-      ...item,
-      genre: null,
-    };
-  }
+export async function invalidateItemsCache() {
+  return getItemsService().invalidateItemsCache();
 }
 
 /**

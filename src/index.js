@@ -22,8 +22,10 @@ import { registerRoutes } from '#routes';
 import { MESSAGES } from '#constants';
 import { createBackup } from '#utils/backup';
 import { initBookRepository } from '#repositories/books';
+import { initItemsService } from '#services/items';
 import mysqlPlugin from './db/mysql.js';
 import drizzlePlugin from './db/drizzle.js';
+import redisPlugin from './db/redis.js';
 
 /**
  * Create Fastify instance with pino logger
@@ -61,6 +63,9 @@ async function registerPlugins(fastify) {
       path: '.env',
     },
   });
+
+  // Register Redis before rate-limit and service initialization
+  await fastify.register(redisPlugin);
 
   // Register MySQL pool plugin (requires env config)
   await fastify.register(mysqlPlugin);
@@ -272,6 +277,7 @@ async function start() {
 
     // Initialize repositories with DB connection
     initBookRepository(fastify.db);
+    initItemsService({ redis: fastify.redis });
 
     // Create backup on startup
     try {

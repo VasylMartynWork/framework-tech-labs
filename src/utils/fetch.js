@@ -1,37 +1,30 @@
 /**
  * Fetch Utility with Retry Logic, Timeout, and Caching
- * Provides robust HTTP requests with exponential backoff and TTL-based caching
+ * Provides robust HTTP requests with exponential backoff and Redis-based caching
  */
 
-import fs from 'fs/promises';
-import path from 'path';
-import { fileURLToPath } from 'url';
-import { ensureDir, readJsonFile, atomicWrite } from '#utils/file';
-
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const PROJECT_ROOT = path.resolve(__dirname, '../../');
-const CACHE_DIR = path.join(PROJECT_ROOT, 'data/cache');
+import { REDIS_KEYS, REDIS_TTLS, getReferenceGenresCacheKey } from '#constants';
 
 const RETRY_DELAYS = [1000, 2000, 4000]; // 1s, 2s, 4s delays
 const TIMEOUT = 5000; // 5 seconds
-const CACHE_TTL = 120 * 1000; // 120 seconds in milliseconds
 
 /**
  * Fetch with retry logic, timeout, and caching
  * Attempts 3 times with exponential backoff and checks cache first
  * @param {string} url - URL to fetch
  * @param {Object} options - Additional fetch options
+ * @param {Object} redis - Redis client used for caching
  * @returns {Promise<any>} - Parsed JSON response
  * @throws {Error} - If all retries fail and no cache available
  */
-export async function fetchWithRetryAndCache(url, options = {}) {
-  const cacheKey = getCacheKey(url);
-  const cachedData = await getCachedData(cacheKey);
+export async function fetchWithRetryAndCache(url, options = {}, redis) {
+  const cacheKey = getReferenceGenresCacheKey(url);
+  const cachedData = await getCachedData(redis, cacheKey);
 
   // Return cached data if available and TTL is valid
   if (cachedData) {
     console.log(`[CACHE HIT] ${url}`);
-    return cachedData.data;
+    return cachedData;
   }
 
   // Try to fetch with retry logic
@@ -44,7 +37,7 @@ export async function fetchWithRetryAndCache(url, options = {}) {
       const data = await fetchWithTimeout(url, options);
 
       // Cache successful response
-      await cacheData(cacheKey, data);
+      await cacheData(redis, cacheKey, data);
 
       return data;
     } catch (error) {
@@ -91,62 +84,53 @@ async function fetchWithTimeout(url, options = {}) {
 }
 
 /**
- * Get cache key from URL
- * @param {string} url - URL to cache
- * @returns {string} - Cache key (hashed URL)
- */
-function getCacheKey(url) {
-  // Simple hash: use URL as key, sanitize for filename
-  return url.replace(/[^a-zA-Z0-9]/g, '_');
-}
-
 /**
  * Get cached data if TTL is still valid
+ * @param {Object} redis - Redis client
  * @param {string} cacheKey - Cache key
  * @returns {Promise<Object|null>} - Cached data with TTL info or null if expired/missing
  */
-async function getCachedData(cacheKey) {
+async function getCachedData(redis, cacheKey) {
   try {
-    await ensureDir(CACHE_DIR);
-    const cacheFile = path.join(CACHE_DIR, `${cacheKey}.json`);
-
-    const cached = await readJsonFile(cacheFile);
-
-    // Check if cache is still valid (TTL not expired)
-    const now = Date.now();
-    const age = now - cached.timestamp;
-
-    if (age > CACHE_TTL) {
-      console.log(`[CACHE EXPIRED] ${cacheKey} (age: ${age}ms)`);
+    if (!redis) {
       return null;
     }
 
-    console.log(`[CACHE VALID] ${cacheKey} (age: ${age}ms, TTL: ${CACHE_TTL}ms)`);
-    return cached;
+    const cached = await redis.get(cacheKey);
+    if (!cached) {
+      return null;
+    }
+
+    console.log(`[CACHE VALID] ${cacheKey}`);
+    return JSON.parse(cached).data;
   } catch {
-    // Cache file doesn't exist or is invalid
     return null;
   }
 }
 
 /**
  * Cache data with timestamp
+ * @param {Object} redis - Redis client
  * @param {string} cacheKey - Cache key
  * @param {any} data - Data to cache
  * @returns {Promise<void>}
  */
-async function cacheData(cacheKey, data) {
+async function cacheData(redis, cacheKey, data) {
   try {
-    await ensureDir(CACHE_DIR);
-    const cacheFile = path.join(CACHE_DIR, `${cacheKey}.json`);
-
     const cacheEntry = {
-      timestamp: Date.now(),
-      ttl: CACHE_TTL,
       data,
     };
 
-    await atomicWrite(cacheFile, cacheEntry);
+    if (!redis) {
+      return;
+    }
+
+    await redis.set(
+      cacheKey,
+      JSON.stringify(cacheEntry),
+      'EX',
+      REDIS_TTLS.REFERENCE_GENRES_SECONDS,
+    );
     console.log(`[CACHE STORED] ${cacheKey}`);
   } catch (error) {
     console.warn(`[CACHE STORE ERROR] ${cacheKey}:`, error.message);
@@ -165,37 +149,55 @@ function sleep(ms) {
 
 /**
  * Clear specific cache entry
+ * @param {Object} redis - Redis client
  * @param {string} cacheKey - Cache key to clear
  * @returns {Promise<void>}
  */
-export async function clearCache(cacheKey) {
+export async function clearCache(redis, cacheKey) {
   try {
-    const cacheFile = path.join(CACHE_DIR, `${cacheKey}.json`);
-    await fs.unlink(cacheFile);
+    if (!redis) {
+      return;
+    }
+
+    await redis.del(cacheKey);
     console.log(`[CACHE CLEARED] ${cacheKey}`);
   } catch (error) {
-    if (error.code !== 'ENOENT') {
-      console.warn(`[CACHE CLEAR ERROR] ${cacheKey}:`, error.message);
-    }
+    console.warn(`[CACHE CLEAR ERROR] ${cacheKey}:`, error.message);
   }
 }
 
 /**
  * Clear all cache
+ * @param {Object} redis - Redis client
  * @returns {Promise<void>}
  */
-export async function clearAllCache() {
+export async function clearAllCache(redis) {
   try {
-    const files = await fs.readdir(CACHE_DIR);
-    for (const file of files) {
-      if (file.endsWith('.json')) {
-        await fs.unlink(path.join(CACHE_DIR, file));
-      }
+    if (!redis) {
+      return;
     }
+
+    const keys = await collectKeys(redis, `${REDIS_KEYS.REFERENCE_GENRES_PREFIX}:*`);
+
+    if (keys.length > 0) {
+      await redis.del(...keys);
+    }
+
     console.log('[CACHE CLEARED] All cache entries');
   } catch (error) {
-    if (error.code !== 'ENOENT') {
-      console.warn('[CACHE CLEAR ERROR]:', error.message);
-    }
+    console.warn('[CACHE CLEAR ERROR]:', error.message);
   }
+}
+
+async function collectKeys(redis, pattern) {
+  const collectedKeys = [];
+  let cursor = '0';
+
+  do {
+    const [nextCursor, batchKeys] = await redis.scan(cursor, 'MATCH', pattern, 'COUNT', 100);
+    cursor = nextCursor;
+    collectedKeys.push(...batchKeys);
+  } while (cursor !== '0');
+
+  return collectedKeys;
 }

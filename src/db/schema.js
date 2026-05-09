@@ -9,6 +9,13 @@ export const books = mysqlTable('books', {
   image: varchar('image', { length: 255 }),
 });
 
+export const users = mysqlTable('users', {
+  id: int('id', { unsigned: true }).autoincrement().primaryKey(),
+  email: varchar('email', { length: 255 }).notNull().unique(),
+  password: varchar('password', { length: 255 }).notNull(),
+});
+
 export const schema = {
   books,
+  users,
 };

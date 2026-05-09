@@ -5,14 +5,14 @@
 
 import fp from 'fastify-plugin';
 import { drizzle } from 'drizzle-orm/mysql2';
-import { books } from './schema.js';
+import { books, users } from './schema.js';
 
 async function drizzlePlugin(fastify) {
   if (!fastify.mysql) {
     throw new Error('MySQL pool must be registered before the Drizzle plugin');
   }
 
-  const database = drizzle(fastify.mysql, { schema: { books }, mode: 'default' });
+  const database = drizzle(fastify.mysql, { schema: { books, users }, mode: 'default' });
 
   fastify.decorate('db', database);
 }

@@ -69,7 +69,7 @@ export async function registerRoutes(fastify, _options) {
     timeWindow: '1 minute',
     cache: 10000,
     allowList: ['127.0.0.1'],
-    redis: false,
+    redis: fastify.redis,
   });
 
   // Register @fastify/swagger for OpenAPI documentation
