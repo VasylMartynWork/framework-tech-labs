@@ -26,6 +26,7 @@ import { initItemsService } from '#services/items';
 import mysqlPlugin from './db/mysql.js';
 import drizzlePlugin from './db/drizzle.js';
 import redisPlugin from './db/redis.js';
+import sessionPlugin from './plugins/session.js';
 
 /**
  * Create Fastify instance with pino logger
@@ -66,6 +67,9 @@ async function registerPlugins(fastify) {
 
   // Register Redis before rate-limit and service initialization
   await fastify.register(redisPlugin);
+
+  // Register session management with Redis store
+  await fastify.register(sessionPlugin);
 
   // Register MySQL pool plugin (requires env config)
   await fastify.register(mysqlPlugin);

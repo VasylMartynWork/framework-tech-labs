@@ -32,6 +32,7 @@ export const envSchema = {
     'MYSQL_DB',
     'REDIS_HOST',
     'REDIS_PORT',
+    'SESSION_SECRET',
   ],
   properties: {
     PORT: {
@@ -79,6 +80,10 @@ export const envSchema = {
     REDIS_PORT: {
       type: 'string',
       default: '6379',
+    },
+    SESSION_SECRET: {
+      type: 'string',
+      description: 'Secret key for session encryption',
     },
   },
 };

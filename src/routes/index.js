@@ -28,6 +28,7 @@ import {
   getSharedReposV2,
   streamItems,
 } from '#controllers/items';
+import { register, login, logout } from '#controllers/auth';
 import { getHealthSchema, getHealthDetailsSchema } from '#schemas/health';
 import {
   getBooksSchema,
@@ -36,6 +37,7 @@ import {
   deleteBookSchema,
   getItemDetailsSchema,
 } from '#schemas/books';
+import { registerSchema, loginSchema, logoutSchema } from '#schemas/auth';
 import { UPLOADS_DIR } from '#utils/file';
 import * as bookService from '#services/books';
 import { appEvents } from '../events/bus.js';
@@ -83,6 +85,12 @@ export async function registerRoutes(fastify, _options) {
       schemes: ['http', 'https'],
       consumes: ['application/json'],
       produces: ['application/json'],
+      tags: [
+        {
+          name: 'auth',
+          description: 'Authentication endpoints - register, login, logout',
+        },
+      ],
     },
   });
 
@@ -96,6 +104,20 @@ export async function registerRoutes(fastify, _options) {
 
   // Register v2 routes under /api/v2 prefix
   await fastify.register(registerV2Routes, { prefix: '/api/v2' });
+}
+
+/**
+ * Hook to check if user is authenticated via session
+ * Returns 401 Unauthorized if user is not logged in
+ * @param {FastifyRequest} request
+ * @param {FastifyReply} reply
+ */
+async function validateSession(request, reply) {
+  if (!request.session.userId) {
+    return reply.status(401).send({
+      message: 'Unauthorized. Please login first.',
+    });
+  }
 }
 
 /**
@@ -137,6 +159,11 @@ async function registerV1Routes(fastify, _options) {
     }
   });
 
+  // Auth endpoints
+  fastify.post('/auth/register', { schema: registerSchema }, register);
+  fastify.post('/auth/login', { schema: loginSchema }, login);
+  fastify.post('/auth/logout', { schema: logoutSchema }, logout);
+
   // Health checks
   fastify.get('/health', { schema: getHealthSchema }, getHealth);
   fastify.get(
@@ -150,9 +177,13 @@ async function registerV1Routes(fastify, _options) {
 
   // Items endpoints
   fastify.get('/items', { schema: getBooksSchema }, getBooks);
-  fastify.post('/items', { schema: createBookSchema }, createBook);
-  fastify.patch('/items/:id', { schema: patchBookSchema }, patchBook);
-  fastify.delete('/items/:id', { schema: deleteBookSchema }, deleteBookById);
+  fastify.post('/items', { schema: createBookSchema, onRequest: [validateSession] }, createBook);
+  fastify.patch('/items/:id', { schema: patchBookSchema, onRequest: [validateSession] }, patchBook);
+  fastify.delete(
+    '/items/:id',
+    { schema: deleteBookSchema, onRequest: [validateSession] },
+    deleteBookById,
+  );
 
   // Item details with external service integration
   fastify.get('/items/:id/details', { schema: getItemDetailsSchema }, getItemDetails);
@@ -160,8 +191,8 @@ async function registerV1Routes(fastify, _options) {
   // Import/Export endpoints
   fastify.get('/items/export', exportBooks);
   fastify.get('/items/stream', streamItems);
-  fastify.post('/items/import', importBooks);
-  fastify.post('/items/:id/image', uploadBookImage);
+  fastify.post('/items/import', { onRequest: [validateSession] }, importBooks);
+  fastify.post('/items/:id/image', { onRequest: [validateSession] }, uploadBookImage);
 
   fastify.get(
     '/backups/:timestamp',
