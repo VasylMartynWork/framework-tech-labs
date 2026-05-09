@@ -28,6 +28,7 @@ import {
   getSharedReposV2,
   streamItems,
 } from '#controllers/items';
+import { register, login, refresh, logout } from '#controllers/auth';
 import { getHealthSchema, getHealthDetailsSchema } from '#schemas/health';
 import {
   getBooksSchema,
@@ -36,6 +37,7 @@ import {
   deleteBookSchema,
   getItemDetailsSchema,
 } from '#schemas/books';
+import { registerSchema, loginSchema, refreshSchema, logoutSchema } from '#schemas/auth';
 import { UPLOADS_DIR } from '#utils/file';
 import * as bookService from '#services/books';
 import { appEvents } from '../events/bus.js';
@@ -83,6 +85,24 @@ export async function registerRoutes(fastify, _options) {
       schemes: ['http', 'https'],
       consumes: ['application/json'],
       produces: ['application/json'],
+      securityDefinitions: {
+        bearerAuth: {
+          type: 'apiKey',
+          name: 'Authorization',
+          in: 'header',
+          description: 'JWT Bearer token (format: Bearer <token>)',
+        },
+      },
+      tags: [
+        {
+          name: 'Authentication',
+          description: 'User authentication endpoints',
+        },
+        {
+          name: 'Items',
+          description: 'Items management endpoints',
+        },
+      ],
     },
   });
 
@@ -91,11 +111,48 @@ export async function registerRoutes(fastify, _options) {
     routePrefix: '/docs',
   });
 
+  // Decorate fastify with verifyJWT hook for protected routes
+  // This hook will be used as an onRequest handler
+  const verifyJWT = async (request) => {
+    await request.jwtVerify();
+  };
+  fastify.decorate('verifyJWT', verifyJWT);
+
+  // Register authentication routes (public, no prefix)
+  await fastify.register(registerAuthRoutes);
+
   // Register v1 routes under /api/v1 prefix
   await fastify.register(registerV1Routes, { prefix: '/api/v1' });
 
   // Register v2 routes under /api/v2 prefix
   await fastify.register(registerV2Routes, { prefix: '/api/v2' });
+}
+
+/**
+ * Register authentication routes
+ * These are public routes for user registration, login, token refresh, and logout
+ * @param {FastifyInstance} fastify
+ * @param {Object} _options
+ */
+async function registerAuthRoutes(fastify, _options) {
+  // User registration
+  fastify.post('/auth/register', { schema: registerSchema }, register);
+
+  // User login
+  fastify.post('/auth/login', { schema: loginSchema }, login);
+
+  // Refresh access token
+  fastify.post('/auth/refresh', { schema: refreshSchema }, refresh);
+
+  // User logout (requires authentication)
+  fastify.post(
+    '/auth/logout',
+    {
+      schema: logoutSchema,
+      onRequest: [fastify.verifyJWT],
+    },
+    logout,
+  );
 }
 
 /**
@@ -150,9 +207,30 @@ async function registerV1Routes(fastify, _options) {
 
   // Items endpoints
   fastify.get('/items', { schema: getBooksSchema }, getBooks);
-  fastify.post('/items', { schema: createBookSchema }, createBook);
-  fastify.patch('/items/:id', { schema: patchBookSchema }, patchBook);
-  fastify.delete('/items/:id', { schema: deleteBookSchema }, deleteBookById);
+  fastify.post(
+    '/items',
+    {
+      schema: createBookSchema,
+      onRequest: [fastify.verifyJWT],
+    },
+    createBook,
+  );
+  fastify.patch(
+    '/items/:id',
+    {
+      schema: patchBookSchema,
+      onRequest: [fastify.verifyJWT],
+    },
+    patchBook,
+  );
+  fastify.delete(
+    '/items/:id',
+    {
+      schema: deleteBookSchema,
+      onRequest: [fastify.verifyJWT],
+    },
+    deleteBookById,
+  );
 
   // Item details with external service integration
   fastify.get('/items/:id/details', { schema: getItemDetailsSchema }, getItemDetails);
@@ -160,8 +238,20 @@ async function registerV1Routes(fastify, _options) {
   // Import/Export endpoints
   fastify.get('/items/export', exportBooks);
   fastify.get('/items/stream', streamItems);
-  fastify.post('/items/import', importBooks);
-  fastify.post('/items/:id/image', uploadBookImage);
+  fastify.post(
+    '/items/import',
+    {
+      onRequest: [fastify.verifyJWT],
+    },
+    importBooks,
+  );
+  fastify.post(
+    '/items/:id/image',
+    {
+      onRequest: [fastify.verifyJWT],
+    },
+    uploadBookImage,
+  );
 
   fastify.get(
     '/backups/:timestamp',

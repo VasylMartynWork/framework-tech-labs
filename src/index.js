@@ -17,6 +17,8 @@ import FastifyEnv from '@fastify/env';
 import FastifyCors from '@fastify/cors';
 import FastifyHelmet from '@fastify/helmet';
 import FastifySensible from '@fastify/sensible';
+import FastifyJWT from '@fastify/jwt';
+import FastifyCookie from '@fastify/cookie';
 import { envSchema } from '#config';
 import { registerRoutes } from '#routes';
 import { MESSAGES } from '#constants';
@@ -95,7 +97,27 @@ async function registerPlugins(fastify) {
   // Methods like reply.notFound(), reply.badRequest(), etc.
   await fastify.register(FastifySensible);
 
-  // 5. Decorate fastify instance with validateAdminApiKey hook
+  // 5. Register @fastify/cookie for cookie parsing and management
+  await fastify.register(FastifyCookie);
+
+  // 6. Register @fastify/jwt for JWT token handling
+  // Uses a trusted callback to check Redis blacklist
+  await fastify.register(FastifyJWT, {
+    secret: fastify.config.JWT_SECRET,
+    trusted: async (request) => {
+      // Check if token is blacklisted in Redis
+      if (request.headers.authorization) {
+        const token = request.headers.authorization.replace('Bearer ', '');
+        const isBlacklisted = await fastify.redis.get(`blacklist:${token}`);
+        if (isBlacklisted) {
+          return false;
+        }
+      }
+      return true;
+    },
+  });
+
+  // 7. Decorate fastify instance with validateAdminApiKey hook
   // This hook is used to protect admin endpoints
   fastify.decorate('validateAdminApiKey', validateAdminApiKey);
 }

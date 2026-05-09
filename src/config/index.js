@@ -17,6 +17,9 @@
  * - MYSQL_DB: MySQL database name
  * - REDIS_HOST: Redis host
  * - REDIS_PORT: Redis port
+ * - JWT_SECRET: Secret key for signing JWT tokens
+ * - JWT_ACCESS_TOKEN_TTL: Access token TTL in seconds (default: 900 = 15 minutes)
+ * - JWT_REFRESH_TOKEN_TTL: Refresh token TTL in seconds (default: 604800 = 7 days)
  */
 
 export const envSchema = {
@@ -32,6 +35,7 @@ export const envSchema = {
     'MYSQL_DB',
     'REDIS_HOST',
     'REDIS_PORT',
+    'JWT_SECRET',
   ],
   properties: {
     PORT: {
@@ -79,6 +83,20 @@ export const envSchema = {
     REDIS_PORT: {
       type: 'string',
       default: '6379',
+    },
+    JWT_SECRET: {
+      type: 'string',
+      description: 'Secret key for signing JWT tokens',
+    },
+    JWT_ACCESS_TOKEN_TTL: {
+      type: 'string',
+      default: '900',
+      description: 'Access token TTL in seconds (15 minutes)',
+    },
+    JWT_REFRESH_TOKEN_TTL: {
+      type: 'string',
+      default: '604800',
+      description: 'Refresh token TTL in seconds (7 days)',
     },
   },
 };
