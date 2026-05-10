@@ -7,7 +7,7 @@ import fp from 'fastify-plugin';
 import mysql from 'mysql2/promise';
 
 async function mysqlPlugin(fastify) {
-  const { MYSQL_HOST, MYSQL_PORT, MYSQL_USER, MYSQL_PASSWORD, MYSQL_DB } = fastify.config;
+  const { MYSQL_HOST, MYSQL_PORT, MYSQL_USER, MYSQL_PASSWORD, MYSQL_DB, NODE_ENV } = fastify.config;
 
   let pool;
   try {
@@ -25,6 +25,11 @@ async function mysqlPlugin(fastify) {
     await pool.query('SELECT 1');
   } catch (error) {
     fastify.log.error(error, 'MySQL connection failed');
+    // In test mode, throw error instead of exiting process
+    // This allows tests to fail properly instead of terminating the runner
+    if (NODE_ENV === 'test') {
+      throw error;
+    }
     process.exit(1);
   }
 

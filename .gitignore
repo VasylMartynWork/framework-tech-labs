@@ -1,2 +1,10 @@
 node_modules
 .vscode
+coverage
+.nyc_output
+dist
+build
+.env.local
+.env.*.local
+npm-debug.log*
+pnpm-debug.log*

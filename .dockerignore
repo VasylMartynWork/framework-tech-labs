@@ -1,0 +1,13 @@
+node_modules
+npm-debug.log
+pnpm-debug.log
+.git
+.gitignore
+.vscode
+tests
+coverage
+.nyc_output
+.env
+.env.test
+Dockerfile*
+docker-compose*.yml
